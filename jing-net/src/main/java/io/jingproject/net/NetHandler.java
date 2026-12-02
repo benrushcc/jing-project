@@ -1,11 +1,9 @@
 package io.jingproject.net;
 
-import io.jingproject.common.anno.ProcessorApi;
+public interface NetHandler {
+    int ON_FAILURE_MASK = 1;
 
-@ProcessorApi
-public interface NetHandler extends AutoCloseable {
-    void init();
-
-    @Override
-    void close();
+    default void onFailure(Throwable throwable) {
+        throw new UnsupportedOperationException();
+    }
 }

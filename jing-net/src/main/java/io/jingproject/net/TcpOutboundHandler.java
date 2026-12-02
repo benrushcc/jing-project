@@ -5,7 +5,12 @@ import io.jingproject.common.anno.ProcessorApi;
 @ProcessorApi
 @SuppressWarnings("unused")
 public interface TcpOutboundHandler extends NetHandler {
-    default void onUpdate(TcpChannel channel, Class<?> type, Object data) {
+
+    default void onInit(TcpChannel channel) {
+        throw new UnsupportedOperationException();
+    }
+
+    default void onUpdate(TcpChannel channel, Object data) {
         throw new UnsupportedOperationException();
     }
 
@@ -17,7 +22,16 @@ public interface TcpOutboundHandler extends NetHandler {
         throw new UnsupportedOperationException();
     }
 
+    default void onTimeout(TcpChannel channel, Object msg) {
+        throw new UnsupportedOperationException();
+    }
+
     default void onClosure(TcpChannel channel) {
         throw new UnsupportedOperationException();
     }
+
+    default void onRemoved(TcpChannel channel) {
+        throw new UnsupportedOperationException();
+    }
+
 }

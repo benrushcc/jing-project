@@ -175,7 +175,7 @@ JING_EXPORT_SYMBOL int jing_win_wepoll_ctl_del(void);
 JING_EXPORT_SYMBOL HANDLE jing_win_wepoll_create(void);
 
 JING_EXPORT_SYMBOL int jing_win_wepoll_ctl(HANDLE epfd, int socket, int op,
-                                           uint32_t event_types, uint32_t data);
+                                           uint32_t event_types, int data);
 
 JING_EXPORT_SYMBOL int jing_win_wepoll_wait(HANDLE epfd,
                                             struct epoll_event* events,

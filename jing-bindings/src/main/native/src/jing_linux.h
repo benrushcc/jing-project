@@ -21,7 +21,7 @@ JING_EXPORT_SYMBOL int jing_linux_epoll_cloexec(void);
 JING_EXPORT_SYMBOL int jing_linux_epoll_create(void);
 
 JING_EXPORT_SYMBOL int jing_linux_epoll_ctl(int epfd, int socket, int op,
-                                            uint32_t events, uint32_t data);
+                                            uint32_t events, int data);
 
 JING_EXPORT_SYMBOL int jing_linux_epoll_wait(int epfd,
                                              struct epoll_event* events,

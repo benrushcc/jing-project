@@ -37,7 +37,7 @@ public interface LinuxBindings {
     int epollCreate();
 
     @Downcall(methodName = "jing_linux_epoll_ctl", critical = true)
-    int epollCtl(int epfd, int socket, int op, int eventTypes, int data);
+    int epollCtl(int epfd, int socket, int op, int eventTypes, long data);
 
     @Downcall(methodName = "jing_linux_epoll_wait")
     int epollWait(int epfd, long events, int maxevnets, int timeout);

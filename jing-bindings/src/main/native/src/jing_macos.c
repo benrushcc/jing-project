@@ -25,8 +25,7 @@ int jing_macos_kqueue(void) {
 }
 
 int jing_macos_kevent_ctl(int kqfd, int socket, int mod_read, int mod_write,
-                          int data) {
-	void* udata             = (void*) (uintptr_t) data;
+                          void* udata) {
 	struct kevent events[2] = {0};
 	int n                   = 0;
 	if (mod_read != 0) {

@@ -1,4 +1,4 @@
 package io.jingproject.net;
 
-public class WorkerData {
+public class UdpChannel {
 }

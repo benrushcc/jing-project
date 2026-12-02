@@ -8,6 +8,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.Objects;
 
 public final class Utf8Validator {
     private static final byte TOO_SHORT = (byte) 1;
@@ -326,5 +327,64 @@ public final class Utf8Validator {
                 }
             }
         }
+    }
+
+    private static int[] createDfa() {
+        int[] dfa = new int[256];
+        Arrays.fill(dfa, 0x00, 0x80, 0xCAE2BB8A);
+        Arrays.fill(dfa, 0x80, 0x90, 0xAEF05F22);
+        Arrays.fill(dfa, 0x90, 0xA0, 0xBFF05F22);
+        Arrays.fill(dfa, 0xA0, 0xC0, 0xBF905F22);
+        Arrays.fill(dfa, 0xC0, 0xC2, 0xC6318CBB);
+        Arrays.fill(dfa, 0xC2, 0xE0, 0xCB8DC637);
+        Arrays.fill(dfa, 0xE0, 0xE1, 0xC6565DD9);
+        Arrays.fill(dfa, 0xE1, 0xED, 0xC8C7771D);
+        Arrays.fill(dfa, 0xED, 0xEE, 0xC63318CC);
+        Arrays.fill(dfa, 0xEE, 0xF0, 0xC8C7771D);
+        Arrays.fill(dfa, 0xF0, 0xF1, 0xCBBAEEEB);
+        Arrays.fill(dfa, 0xF1, 0xF4, 0xC8C97725);
+        Arrays.fill(dfa, 0xF4, 0xF5, 0xC6546551);
+        Arrays.fill(dfa, 0xF5, 0x100, 0xC6318CBB);
+        return dfa;
+    }
+
+    private static final int[] DFA = createDfa();
+
+    public static boolean dfaValidateHeap(byte[] bytes, int from, int to) {
+        Objects.checkFromToIndex(from, to, bytes.length);
+        while (from < to && bytes[from] >= 0) {
+            from++;
+        }
+        if (from == to) {
+            return true;
+        }
+        int state = 2;
+        for (; from < to; from++) {
+            int b = bytes[from] & 0xFF;
+            state = DFA[b] >>> (state & 31);
+            if (((0x4459A285 >>> (state & 31)) & 1) == 0) {
+                return false;
+            }
+        }
+        return (state & 31) == 2;
+    }
+
+    public static boolean dfaValidateSegment(MemorySegment segment, long from, long to) {
+        Objects.checkFromToIndex(from, to, segment.byteSize());
+        while (from < to && SegmentAccess.getByte(segment, from) >= 0) {
+            from++;
+        }
+        if (from == to) {
+            return true;
+        }
+        int state = 2;
+        for (; from < to; from++) {
+            int b = SegmentAccess.getByte(segment, from) & 0xFF;
+            state = DFA[b] >>> (state & 31);
+            if (((0x4459A285 >>> (state & 31)) & 1) == 0) {
+                return false;
+            }
+        }
+        return (state & 31) == 2;
     }
 }

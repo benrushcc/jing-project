@@ -199,7 +199,7 @@ public interface WinBindings {
     long wepollCreate();
 
     @Downcall(methodName = "jing_win_wepoll_ctl")
-    int wepollCtl(long epfd, int socket, int op, int eventTypes, int data);
+    int wepollCtl(long epfd, int socket, int op, int eventTypes, long data);
 
     @Downcall(methodName = "jing_win_wepoll_wait")
     int wepollWait(long epfd, long events, int maxEvents, int timeout);

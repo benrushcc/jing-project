@@ -22,12 +22,16 @@ public class Utf8ValidationTest {
 
     private static void test(byte[] buffer, int offset, int len) {
         boolean r1 = Utf8Validator.scalarValidateHeap(buffer, offset, offset + len);
-        boolean r2 = Utf8Validator.validateHeap(buffer, 0, buffer.length);
+        boolean r2 = Utf8Validator.validateHeap(buffer, offset, offset + len);
+        boolean r3 = Utf8Validator.dfaValidateHeap(buffer, offset, offset + len);
         Assertions.assertEquals(r1, r2);
+        Assertions.assertEquals(r1, r3);
         MemorySegment memorySegment = MemorySegment.ofArray(buffer);
-        boolean r3 = Utf8Validator.scalarValidateSegment(memorySegment, offset, offset + len);
-        boolean r4 = Utf8Validator.validateSegment(memorySegment, 0L, memorySegment.byteSize());
-        Assertions.assertEquals(r3, r4);
+        boolean r4 = Utf8Validator.scalarValidateSegment(memorySegment, offset, offset + len);
+        boolean r5 = Utf8Validator.validateSegment(memorySegment, offset, offset + len);
+        boolean r6 = Utf8Validator.dfaValidateSegment(memorySegment, offset, offset + len);
+        Assertions.assertEquals(r4, r5);
+        Assertions.assertEquals(r4, r6);
     }
 
     @Test

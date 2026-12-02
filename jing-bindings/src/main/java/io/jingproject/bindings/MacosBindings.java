@@ -16,7 +16,7 @@ public interface MacosBindings {
     int kqueue();
 
     @Downcall(methodName = "jing_macos_kevent_ctl", critical = true)
-    int keventCtl(int kqfd, int socket, int modRead, int modWrite, int data);
+    int keventCtl(int kqfd, int socket, int modRead, int modWrite, long data);
 
     @Downcall(methodName = "jing_macos_kevent_wait")
     int keventWait(int kqfd, long events, int nevents, int timeout);

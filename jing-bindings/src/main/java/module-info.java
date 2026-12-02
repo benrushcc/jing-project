@@ -6,5 +6,4 @@ module jing.bindings {
 
     exports io.jingproject.bindings;
     exports io.jingproject.bindings.alloc;
-    exports io.jingproject.bindings.net;
 }

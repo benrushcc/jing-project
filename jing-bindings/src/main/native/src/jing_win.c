@@ -807,14 +807,14 @@ jing_win_wepoll_create() {
 }
 
 int jing_win_wepoll_ctl(HANDLE epfd, int socket, int op, uint32_t event_types,
-                        uint32_t data) {
+                        int data) {
 	int r;
 	if (op == EPOLL_CTL_DEL) {
 		r = epoll_ctl(epfd, op, (SOCKET) socket, NULL);
 	} else {
 		struct epoll_event event = {0};
 		event.events             = event_types;
-		event.data.u32           = data;
+		event.data.fd           = data;
 		r                        = epoll_ctl(epfd, op, (SOCKET) socket, &event);
 	}
 	if (JING_UNLIKELY(r)) {

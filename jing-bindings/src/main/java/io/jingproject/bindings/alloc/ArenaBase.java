@@ -34,13 +34,13 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
 
     protected final long addr;
     protected final long bound;
-    private final int count;
+    private final int shrinkThreshold;
     private long pos;
     private long committed;
     private long peak;
     private int cnt;
 
-    protected ArenaBase(long size, int count, int initialPages) {
+    protected ArenaBase(long size, int shrinkThreshold, int initialPages) {
         long alignedSize = Utils.alignUp(size, granularity());
         long initialCommit = Math.multiplyExact(initialPages, pageSize());
         if(alignedSize < initialCommit) {
@@ -48,7 +48,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         }
         this.addr = reserve(alignedSize);
         this.bound = Math.addExact(addr, alignedSize);
-        this.count = count;
+        this.shrinkThreshold = shrinkThreshold;
         this.pos = addr;
         this.committed = Math.addExact(addr, initialCommit);
         this.peak = -1L;
@@ -97,7 +97,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             peak = Utils.alignUp(pos, pageSize);
         }
         if(previous == addr) {
-            if(++cnt >= count) {
+            if(++cnt >= shrinkThreshold) {
                 long mid = ((committed & addr) + ((committed ^ addr) >> 1)) & -pageSize; // calculate the average and safely align it down to a pageSize boundary
                 if(peak <= mid) {
                     uncommit(mid, committed - mid);

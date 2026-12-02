@@ -1,20 +1,15 @@
-package io.jingproject.bindings.net;
+package io.jingproject.net;
 
 import io.jingproject.bindings.PosixBindings;
 import io.jingproject.bindings.WinBindings;
 import io.jingproject.common.Os;
 import io.jingproject.ffm.Libs;
 
-public interface NetProvider {
+import java.util.Objects;
 
-    LazyConstant<NetProvider> NET_PROVIDER_HOLDER = LazyConstant.of(() -> switch (Os.current()) {
-        case WINDOWS -> new WinNetProvider();
-        case LINUX, MACOS -> new PosixNetProvider();
-    });
+public interface NetBindings {
 
-    static NetProvider getInstance() {
-        return NET_PROVIDER_HOLDER.get();
-    }
+    NetBindings IMPL = Os.current() == Os.WINDOWS ? new WinNetBindings() : new PosixNetBindings();
 
     int connectBlockCode();
 
@@ -76,14 +71,9 @@ public interface NetProvider {
 
     int udsAccept(int socket);
 
-    final class PosixNetProvider implements NetProvider {
-        private static final PosixBindings POSIX_BINDINGS = Libs.impl(PosixBindings.class);
-
-        static {
-            if (POSIX_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize net provider for posix");
-            }
-        }
+    final class PosixNetBindings implements NetBindings {
+        private static final PosixBindings POSIX_BINDINGS =
+                Objects.requireNonNull(Libs.impl(PosixBindings.class), "cannot initialize posix system bindings");
 
         @Override
         public int connectBlockCode() {
@@ -236,16 +226,15 @@ public interface NetProvider {
         }
     }
 
-    final class WinNetProvider implements NetProvider {
-        private static final WinBindings WIN_BINDINGS = Libs.impl(WinBindings.class);
+    final class WinNetBindings implements NetBindings {
+        private static final WinBindings WIN_BINDINGS =
+                Objects.requireNonNull(Libs.impl(WinBindings.class), "cannot initialize windows system bindings");
 
         static {
-            if (WIN_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize net provider for windows");
-            }
             int r = WIN_BINDINGS.wsaStartup();
             if(r < 0) {
-                throw new ExceptionInInitializerError("cannot initialize ws2_32 library for windows, err : " + -r);
+                int err = -r;
+                throw new ExceptionInInitializerError("cannot initialize ws2_32 library for windows, err : " + err);
             }
         }
 
