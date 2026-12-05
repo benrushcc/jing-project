@@ -3,29 +3,17 @@ package io.jingproject.net;
 import io.jingproject.common.anno.ProcessorApi;
 
 @ProcessorApi
-public interface TcpInboundHandler extends NetHandler {
+public interface TcpInboundHandler extends Handler<TcpCh, TcpFailure> {
 
-    default void onInit(TcpChannel channel) {
+    default void onMsg(TcpCh ch, Object msg) {
         throw new UnsupportedOperationException();
     }
 
-    default void onUpdate(TcpChannel channel, Object data) {
+    default void onTimeout(TcpCh ch, Object msg) {
         throw new UnsupportedOperationException();
     }
 
-    default void onMsg(TcpChannel channel, Object msg) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onTimeout(TcpChannel channel, Object msg) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onClosure(TcpChannel channel) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onRemoved(TcpChannel channel) {
+    default void onClosure(TcpCh ch) {
         throw new UnsupportedOperationException();
     }
 

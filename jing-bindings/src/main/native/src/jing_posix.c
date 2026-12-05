@@ -301,23 +301,23 @@ int jing_posix_af_unix_code(void) {
 	return AF_UNIX;
 }
 
-int jing_posix_sol_socket(void) {
+int jing_posix_sol_socket_code(void) {
 	return SOL_SOCKET;
 }
 
-int jing_posix_tcp_type_code(void) {
+int jing_posix_sock_stream_code(void) {
 	return SOCK_STREAM;
 }
 
-int jing_posix_udp_type_code(void) {
+int jing_posix_sock_dgram_code(void) {
 	return SOCK_DGRAM;
 }
 
-int jing_posix_tcp_protocol_code(void) {
+int jing_posix_ipproto_tcp_code(void) {
 	return IPPROTO_TCP;
 }
 
-int jing_posix_udp_protocol_code(void) {
+int jing_posix_ipproto_udp_code(void) {
 	return IPPROTO_UDP;
 }
 
@@ -325,16 +325,24 @@ int jing_posix_ipproto_ipv6_code(void) {
 	return IPPROTO_IPV6;
 }
 
-int jing_posix_so_reuseaddr(void) {
+int jing_posix_so_reuseaddr_code(void) {
 	return SO_REUSEADDR;
 }
 
-int jing_posix_tcp_nodelay(void) {
+int jing_posix_tcp_nodelay_code(void) {
 	return TCP_NODELAY;
 }
 
-int jing_posix_ipv6_v6only(void) {
+int jing_posix_ipv6_v6only_code(void) {
 	return IPV6_V6ONLY;
+}
+
+int jing_posix_so_rcvbuf_code(void) {
+	return SO_RCVBUF;
+}
+
+int jing_posix_so_sndbuf_code(void) {
+	return SO_SNDBUF;
 }
 
 int jing_posix_socket(int domain, int type, int protocol) {
@@ -346,9 +354,8 @@ int jing_posix_socket(int domain, int type, int protocol) {
 	return r;
 }
 
-int jing_posix_set_sock_opt(int socket, int level, int opt, const void* val,
-                            int len) {
-	int r = setsockopt(socket, level, opt, val, len);
+int jing_posix_set_sock_opt(int socket, int level, int opt, int val) {
+	int r = setsockopt(socket, level, opt, &val, sizeof(int));
 	if (JING_UNLIKELY(r == -1)) {
 		int err = errno;
 		return -err;
@@ -430,6 +437,9 @@ int jing_posix_bind(int socket, int type, const char* addr, int port) {
 }
 
 int jing_posix_listen(int socket, int backlog) {
+	if(backlog <= 0) {
+		backlog = SOMAXCONN;
+	}
 	int r = listen(socket, backlog);
 	if (JING_UNLIKELY(r == -1)) {
 		int err = errno;

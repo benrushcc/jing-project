@@ -2,7 +2,6 @@ package io.jingproject.bindingstest;
 
 import io.jingproject.bindings.alloc.Allocator;
 import io.jingproject.bindings.alloc.ArenaBase;
-import io.jingproject.ffm.ForeignException;
 import io.jingproject.ffm.NativeSegmentAccess;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
@@ -114,7 +113,7 @@ public class AllocTest {
     public void testArenaAllocatorOutOfRange() {
         try (ArenaBase arenaBase = ArenaBase.newInstance(ARENA_SIZE, 4, 4)) {
             try (Allocator allocator = Allocator.newArenaAllocator(arenaBase)) {
-                Assertions.assertThrows(ForeignException.class, () -> allocator.alignedAlloc(ARENA_SIZE * 2L, 8L));
+                Assertions.assertEquals(0L, allocator.alignedAlloc(ARENA_SIZE * 2L, 8L));
             }
         }
     }

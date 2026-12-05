@@ -4,7 +4,7 @@ import io.jingproject.ffm.Downcall;
 import io.jingproject.ffm.FFM;
 
 @FFM(libraryName = "jing_bindings")
-public interface CommonBinding {
+public interface CommonBindings {
     default String versionString() {
         return majorVersion() + "." + minorVersion() + "." + patchVersion();
     }

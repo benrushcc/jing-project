@@ -226,14 +226,15 @@ public final class Libs {
         return (T) libDescriptor.impl();
     }
 
-    // rethrows Error/RuntimeException as-is; wraps any other Throwable as undeclared.
-    public static RuntimeException sanitize(Throwable throwable) {
-        if(throwable instanceof Error err) {
+    // cold path for handling potential Throwables from MethodHandle invocation.
+    // rethrows Error and RuntimeException as-is; wraps other Throwables.
+    public static RuntimeException sanitize(Throwable t) {
+        if(t instanceof Error err) {
             throw err;
         }
-        if(throwable instanceof RuntimeException runtimeException) {
-            return runtimeException;
+        if(t instanceof RuntimeException re) {
+            return re;
         }
-        return new UndeclaredThrowableException(throwable);
+        return new UndeclaredThrowableException(t);
     }
 }

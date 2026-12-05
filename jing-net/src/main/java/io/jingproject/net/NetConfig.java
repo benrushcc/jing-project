@@ -17,6 +17,9 @@ public record NetConfig (
         Duration connectTimeout,
         Duration shutdownTimeout,
         String workerThreadNamePrefix,
+        long workerArenaSize,
+        int workerArenaShrinkThreshold,
+        int workerArenaInitialPages,
         int workerQueueSize,
         int workerBatchSize
 ) {
@@ -27,7 +30,7 @@ public record NetConfig (
     public static NetConfig create() {
         int threadPairs = parseIntConf("jing.net.threadpairs", 1, Runtime.getRuntime().availableProcessors(), 4);
         String pollerThreadNamePrefix = parseStrConf("jing.net.poller.prefix", s -> s == null || s.isBlank(), "jing-poller-");
-        long pollerArenaSize = parseSizeConf("jing.net.poller.arenasize", 16 * KB, 4 * GB, 64 * MB);
+        long pollerArenaSize = parseSizeConf("jing.net.poller.arenasize", 16 * KB, GB, 64 * MB);
         int pollerArenaShrinkThreshold = parseIntConf("jing.net.poller.arenashrinkthreshold", 1, 16, 4);
         int pollerArenaInitialPages = parseIntConf("jing.net.poller.arenainitialpages", 1, 1024, 4);
         int pollerMaxEvents = parseIntConf("jing.net.poller.maxevents", 16, 4096, 1024);
@@ -36,11 +39,15 @@ public record NetConfig (
         Duration connectTimeout = Duration.ofMillis(parseIntConf("jing.poller.connecttimeout", 100, 60000, 15000));
         Duration shutdownTimeout = Duration.ofMillis(parseIntConf("jing.poller.shutdowntimeout", 5000, 60000, 15000));
         String workerThreadNamePrefix = parseStrConf("jing.net.worker.prefix", s -> s == null || s.isBlank(), "jing-worker-");
+        long workerArenaSize = parseSizeConf("jing.net.worker.arenasize", 16 * KB, 2 * GB, 128 * MB);
+        int workerArenaShrinkThreshold = parseIntConf("jing.net.worker.arenashrinkthreshold", 1, 16, 2);
+        int workerArenaInitialPages = parseIntConf("jing.net.worker.arenainitialpages", 1, 1024, 16);
         int workerQueueSize = parseIntConf("jing.net.worker.queuesize", 16, 4096, 1024);
         int workerBatchSize = parseIntConf("jing.net.worker.batchsize", 16, 4096, 1024);
         return new NetConfig(threadPairs, pollerThreadNamePrefix, pollerArenaSize, pollerArenaShrinkThreshold,
                 pollerArenaInitialPages, pollerMaxEvents, pollerPerReadSize, pollerBatchSize, connectTimeout,
-                shutdownTimeout, workerThreadNamePrefix, workerQueueSize, workerBatchSize);
+                shutdownTimeout, workerThreadNamePrefix, workerArenaSize, workerArenaShrinkThreshold, workerArenaInitialPages,
+                workerQueueSize, workerBatchSize);
     }
 
     private static int parseIntConf(String key, int min, int max, int defaultValue) {
@@ -91,7 +98,7 @@ public record NetConfig (
                 }
                 return v;
             }
-            return Long.parseLong(conf);
+            return parseLongConf(key, min, max, defaultValue);
         } catch (NumberFormatException e) {
             throw new NetException("illegal number format : " + conf);
         } catch (ArithmeticException e) {

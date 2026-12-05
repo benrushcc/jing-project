@@ -95,8 +95,8 @@ public interface WinBindings {
     @Downcall(methodName = "jing_win_af_unix_code",critical = true)
     int afUnixCode();
 
-    @Downcall(methodName = "jing_win_sol_socket",critical = true)
-    int solSocket();
+    @Downcall(methodName = "jing_win_sol_socket_code",critical = true)
+    int solSocketCode();
 
     @Downcall(methodName = "jing_win_sock_stream_code",critical = true)
     int sockStreamCode();
@@ -113,14 +113,20 @@ public interface WinBindings {
     @Downcall(methodName = "jing_win_ipproto_ipv6_code",critical = true)
     int ipprotoIpv6Code();
 
-    @Downcall(methodName = "jing_win_so_reuseaddr",critical = true)
-    int soReuseaddr();
+    @Downcall(methodName = "jing_win_so_reuseaddr_code",critical = true)
+    int soReuseaddrCode();
 
-    @Downcall(methodName = "jing_win_tcp_nodelay",critical = true)
-    int tcpNodelay();
+    @Downcall(methodName = "jing_win_tcp_nodelay_code",critical = true)
+    int tcpNodelayCode();
 
-    @Downcall(methodName = "jing_win_ipv6_v6only",critical = true)
-    int ipv6V6only();
+    @Downcall(methodName = "jing_win_ipv6_v6only_code",critical = true)
+    int ipv6V6onlyCode();
+
+    @Downcall(methodName = "jing_win_so_rcvbuf_code",critical = true)
+    int soRcvbufCode();
+
+    @Downcall(methodName = "jing_win_so_sndbuf_code",critical = true)
+    int soSndbufCode();
 
     @Downcall(methodName = "jing_win_socket", critical = true)
     int socket(int domain, int type, int protocol);
@@ -129,7 +135,7 @@ public interface WinBindings {
     int closeSocket(int socket);
 
     @Downcall(methodName = "jing_win_set_sock_opt", critical = true)
-    int setSockOpt(int socket, int level, int opt, long val, int len);
+    int setSockOpt(int socket, int level, int opt, int val);
 
     @Downcall(methodName = "jing_win_get_err_opt", critical = true)
     int getErrOpt(int socket);

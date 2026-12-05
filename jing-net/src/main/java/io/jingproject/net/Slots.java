@@ -15,7 +15,7 @@ public final class Slots {
         try {
             if(freeListIndex == 0) {
                 if(gen == Integer.MAX_VALUE) {
-                    throw new NetException("slot generator space exhausted");
+                    throw new IllegalStateException("slot generator space exhausted");
                 }
                 return gen++;
             }
@@ -34,7 +34,7 @@ public final class Slots {
                 freeList = newFreeList;
             }
             if(freeListIndex == Integer.MAX_VALUE) {
-                throw new NetException("slot generator space exhausted");
+                throw new IllegalStateException("slot generator space exhausted");
             }
             freeList[freeListIndex++] = slot;
         } finally {

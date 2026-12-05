@@ -362,7 +362,7 @@ int jing_win_af_unix_code(void) {
 	return AF_UNIX;
 }
 
-int jing_win_sol_socket(void) {
+int jing_win_sol_socket_code(void) {
 	return SOL_SOCKET;
 }
 
@@ -386,16 +386,24 @@ int jing_win_ipproto_ipv6_code(void) {
 	return IPPROTO_IPV6;
 }
 
-int jing_win_so_reuseaddr(void) {
+int jing_win_so_reuseaddr_code(void) {
 	return SO_REUSEADDR;
 }
 
-int jing_win_tcp_nodelay(void) {
+int jing_win_tcp_nodelay_code(void) {
 	return TCP_NODELAY;
 }
 
-int jing_win_ipv6_v6only(void) {
+int jing_win_ipv6_v6only_code(void) {
 	return IPV6_V6ONLY;
+}
+
+int jing_win_so_rcvbuf_code(void) {
+	return SO_RCVBUF;
+}
+
+int jing_win_so_sndbuf_code(void) {
+	return SO_SNDBUF;
 }
 
 int jing_win_socket(int domain, int type, int protocol) {
@@ -416,9 +424,8 @@ int jing_win_closesocket(int socket) {
 	return r;
 }
 
-int jing_win_set_sock_opt(int socket, int level, int opt, const char* val,
-                          int len) {
-	int r = setsockopt((SOCKET) socket, level, opt, val, len);
+int jing_win_set_sock_opt(int socket, int level, int opt, int val) {
+	int r = setsockopt((SOCKET) socket, level, opt, (const char*) &val, sizeof(int));
 	if (JING_UNLIKELY(r == SOCKET_ERROR)) {
 		int err = WSAGetLastError();
 		return -err;
@@ -496,6 +503,9 @@ int jing_win_bind(int socket, int type, const char* addr, int port) {
 }
 
 int jing_win_listen(int socket, int backlog) {
+	if(backlog <= 0) {
+		backlog = SOMAXCONN;
+	}
 	int r = listen((SOCKET) socket, backlog);
 	if (JING_UNLIKELY(r == SOCKET_ERROR)) {
 		int err = WSAGetLastError();

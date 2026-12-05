@@ -3,29 +3,17 @@ package io.jingproject.net;
 import io.jingproject.common.anno.ProcessorApi;
 
 @ProcessorApi
-public interface UdpInboundHandler extends NetHandler {
+public interface UdpInboundHandler extends Handler<UdpCh, UdpFailure> {
 
-    default void onInit(UdpChannel channel) {
+    default void onMsg(UdpCh channel, Object msg) {
         throw new UnsupportedOperationException();
     }
 
-    default void onUpdate(UdpChannel channel, Object data) {
+    default void onTimeout(UdpCh channel, Object msg) {
         throw new UnsupportedOperationException();
     }
 
-    default void onMsg(UdpChannel channel, Object msg) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onTimeout(UdpChannel channel, Object msg) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onClosure(UdpChannel channel) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onRemoved(UdpChannel channel) {
+    default void onClosure(UdpCh channel) {
         throw new UnsupportedOperationException();
     }
 

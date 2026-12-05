@@ -37,7 +37,7 @@ public interface Multiplexer extends AutoCloseable {
     }
 
     final class WepollMultiplexer implements Multiplexer {
-        private static final WinBindings WIN_BINDINGS = Libs.impl(WinBindings.class);
+        private static final WinBindings WIN_BINDINGS = Objects.requireNonNull(Libs.impl(WinBindings.class), "cannot initialize windows system bindings");
         private static final MemoryLayout WEPOLL_DATA_LAYOUT = MemoryLayout.unionLayout(
                 ValueLayout.ADDRESS.withName("ptr"),
                 ValueLayout.JAVA_INT.withName("fd"),
@@ -65,9 +65,6 @@ public interface Multiplexer extends AutoCloseable {
         private static final int WEPOLL_ERR;
 
         static {
-            if (WIN_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize windows system bindings");
-            }
             WEPOLL_ADD = WIN_BINDINGS.wepollAdd();
             WEPOLL_MOD = WIN_BINDINGS.wepollMod();
             WEPOLL_DEL = WIN_BINDINGS.wepollDel();
@@ -84,7 +81,7 @@ public interface Multiplexer extends AutoCloseable {
             long hd = WIN_BINDINGS.wepollCreate();
             if (NativeSegmentAccess.isErrPtr(hd)) {
                 int err = NativeSegmentAccess.errCode(hd);
-                throw new ForeignException("failed to create wepoll multiplexer, err : " + err);
+                throw new ForeignException("failed to create wepoll multiplexer", err);
             }
             this.handle = hd;
         }
@@ -122,7 +119,7 @@ public interface Multiplexer extends AutoCloseable {
             int r = WIN_BINDINGS.wepollCtl(handle, socket, op, mask, data);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to ctl wepoll multiplexer, err : " + err);
+                throw new ForeignException("failed to ctl wepoll multiplexer", err);
             }
         }
 
@@ -131,7 +128,7 @@ public interface Multiplexer extends AutoCloseable {
             int r = WIN_BINDINGS.wepollWait(handle, events, maxEvents, timeout);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to poll wepoll multiplexer, err : " + err);
+                throw new ForeignException("failed to poll wepoll multiplexer", err);
             }
             int wmask = WEPOLL_OUT;
             int rmask = WEPOLL_IN | WEPOLL_RDHUP | WEPOLL_HUP | WEPOLL_ERR;
@@ -162,7 +159,7 @@ public interface Multiplexer extends AutoCloseable {
             int r = WIN_BINDINGS.wepollClose(handle);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to close wepoll multiplexer, err : " + err);
+                throw new ForeignException("failed to close wepoll multiplexer", err);
             }
         }
     }
@@ -198,12 +195,6 @@ public interface Multiplexer extends AutoCloseable {
         private final int epfd;
 
         static {
-            if (LINUX_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize linux system bindings");
-            }
-            if (POSIX_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize posix system bindings");
-            }
             EPOLL_ADD = LINUX_BINDINGS.epollAdd();
             EPOLL_MOD = LINUX_BINDINGS.epollMod();
             EPOLL_DEL = LINUX_BINDINGS.epollDel();
@@ -218,7 +209,7 @@ public interface Multiplexer extends AutoCloseable {
             int fd = LINUX_BINDINGS.epollCreate();
             if (fd < 0) {
                 int err = -fd;
-                throw new ForeignException("failed to create epoll multiplexer, err : " + err);
+                throw new ForeignException("failed to create epoll multiplexer", err);
             }
             this.epfd = fd;
         }
@@ -256,7 +247,7 @@ public interface Multiplexer extends AutoCloseable {
             int r = LINUX_BINDINGS.epollCtl(epfd, socket, op, mask, data);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to ctl epoll multiplexer, err : " + err);
+                throw new ForeignException("failed to ctl epoll multiplexer", err);
             }
         }
 
@@ -265,7 +256,7 @@ public interface Multiplexer extends AutoCloseable {
             int r = LINUX_BINDINGS.epollWait(epfd, events, maxEvents, timeout);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to poll epoll multiplexer, err : " + err);
+                throw new ForeignException("failed to poll epoll multiplexer", err);
             }
             int wmask = EPOLL_OUT;
             int rmask = EPOLL_IN | EPOLL_RDHUP | EPOLL_HUP | EPOLL_ERR;
@@ -296,14 +287,14 @@ public interface Multiplexer extends AutoCloseable {
             int r = POSIX_BINDINGS.posixClose(epfd);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to close epoll multiplexer, err : " + err);
+                throw new ForeignException("failed to close epoll multiplexer", err);
             }
         }
     }
 
     final class KqueueMultiplexer implements Multiplexer {
-        private static final MacosBindings MACOS_BINDINGS = Libs.impl(MacosBindings.class);
-        private static final PosixBindings POSIX_BINDINGS = Libs.impl(PosixBindings.class);
+        private static final MacosBindings MACOS_BINDINGS = Objects.requireNonNull(Libs.impl(MacosBindings.class), "cannot initialize macos system bindings");
+        private static final PosixBindings POSIX_BINDINGS = Objects.requireNonNull(Libs.impl(PosixBindings.class), "cannot initialize posix system bindings");
         private static final MemoryLayout KEVENT_LAYOUT = MemoryLayout.structLayout(
                 ValueLayout.JAVA_LONG_UNALIGNED.withName("ident"),
                 ValueLayout.JAVA_SHORT_UNALIGNED.withName("filter"),
@@ -319,12 +310,6 @@ public interface Multiplexer extends AutoCloseable {
         private static final int EVFILT_WRITE;
 
         static {
-            if (MACOS_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize macos system bindings");
-            }
-            if (POSIX_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize posix system bindings");
-            }
             EVFILT_READ = MACOS_BINDINGS.evfiltRead();
             EVFILT_WRITE = MACOS_BINDINGS.evfiltWrite();
         }
@@ -335,7 +320,7 @@ public interface Multiplexer extends AutoCloseable {
             int fd = MACOS_BINDINGS.kqueue();
             if (fd < 0) {
                 int err = -fd;
-                throw new NetException("failed to create kqueue multiplexer, err : " + err);
+                throw new ForeignException("failed to create kqueue multiplexer", err);
             }
             kqfd = fd;
         }
@@ -349,11 +334,10 @@ public interface Multiplexer extends AutoCloseable {
         public void ctl(int socket, int from, int to, int data) {
             int mr = (to & READABLE) - (from & READABLE);
             int mw = (to & WRITABLE) - (from & WRITABLE);
-            long udata = data;
-            int r = MACOS_BINDINGS.keventCtl(kqfd, socket, mr, mw, udata);
+            int r = MACOS_BINDINGS.keventCtl(kqfd, socket, mr, mw, data);
             if (r < 0) {
                 int err = -r;
-                throw new NetException("failed to ctl kqueue multiplexer, err : " + err);
+                throw new ForeignException("failed to ctl kqueue multiplexer", err);
             }
         }
 
@@ -362,7 +346,7 @@ public interface Multiplexer extends AutoCloseable {
             int r = MACOS_BINDINGS.keventWait(kqfd, events, maxEvents, timeout);
             if (r < 0) {
                 int err = -r;
-                throw new NetException("failed to poll kqueue multiplexer, err : " + err);
+                throw new ForeignException("failed to poll kqueue multiplexer", err);
             }
             for(int i = 0; i < r; i++) {
                 long base = i * SIZE;
@@ -370,10 +354,10 @@ public interface Multiplexer extends AutoCloseable {
                 int data = (int) NativeSegmentAccess.getLong(events, base + UDATA_OFFSET);
                 if(filter == EVFILT_WRITE) {
                     multiplexerEvents[i] = new MultiplexerEvent(false, true, data);
-                } else if(filter ==EVFILT_READ) {
+                } else if(filter == EVFILT_READ) {
                     multiplexerEvents[i] = new MultiplexerEvent(true, false, data);
                 } else {
-                    throw new NetException("unexpected kqueue filter : " + filter);
+                    throw new ForeignException("unexpected kqueue filter : " + filter);
                 }
             }
             return r;
@@ -384,7 +368,7 @@ public interface Multiplexer extends AutoCloseable {
             int r = POSIX_BINDINGS.posixClose(kqfd);
             if (r < 0) {
                 int err = -r;
-                throw new NetException("failed to close kqueue multiplexer, err : " + err);
+                throw new ForeignException("failed to close kqueue multiplexer", err);
             }
         }
     }

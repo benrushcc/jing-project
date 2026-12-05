@@ -1,14 +1,14 @@
 package io.jingproject.net;
 
-import io.jingproject.common.BatchQueue;
+import io.jingproject.common.MpscQueue;
 
 import java.time.Duration;
 
-public sealed abstract class ChannelRef permits TcpServerChannelRef, TcpChannelRef, UdpChannelRef {
+public sealed abstract class ChRef permits TcpServerChRef, TcpChRef, UdpChRef {
     protected final int slot;
-    protected final BatchQueue<WorkerMsg> queue;
+    protected final MpscQueue<WorkerMsg> queue;
 
-    protected ChannelRef(int slot, BatchQueue<WorkerMsg> queue) {
+    protected ChRef(int slot, MpscQueue<WorkerMsg> queue) {
         this.slot = slot;
         this.queue = queue;
     }

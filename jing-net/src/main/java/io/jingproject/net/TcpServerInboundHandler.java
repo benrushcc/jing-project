@@ -6,26 +6,18 @@ import java.util.List;
 import java.util.Map;
 
 @ProcessorApi
-public interface TcpServerInboundHandler extends NetHandler {
+public interface TcpServerInboundHandler extends Handler<TcpServerCh, TcpServerFailure> {
 
-    default void onInit(TcpServerChannel tcpServerChannel) {
+    default Map<String, Object> configureChildOptions(TcpServerCh tcpServerCh) {
         throw new UnsupportedOperationException();
     }
 
-    default Map<String, Object> configureChildOptions(TcpServerChannel tcpServerChannel) {
+    default Map<Class<?>, Object> configureChildResources(TcpServerCh tcpServerCh) {
         throw new UnsupportedOperationException();
     }
 
-    default Map<Class<?>, Object> configureChildResources(TcpServerChannel tcpServerChannel) {
-        throw new UnsupportedOperationException();
-    }
+    List<Class<? extends TcpInboundHandler>> configureChildInboundHandlers(TcpServerCh tcpServerCh);
 
-    List<Class<? extends TcpInboundHandler>> configureChildInboundHandlers(TcpServerChannel tcpServerChannel);
-
-    List<Class<? extends TcpOutboundHandler>> configureChildOutboundHandlers(TcpServerChannel tcpServerChannel);
-
-    default void onRemoved(TcpServerChannel tcpServerChannel) {
-        throw new UnsupportedOperationException();
-    }
+    List<Class<? extends TcpOutboundHandler>> configureChildOutboundHandlers(TcpServerCh tcpServerCh);
 
 }

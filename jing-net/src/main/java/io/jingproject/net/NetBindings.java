@@ -39,11 +39,15 @@ public interface NetBindings {
 
     int ipv6OnlyCode();
 
+    int soRcvbufCode();
+
+    int soSndbufCode();
+
     int socket(int domain, int type, int protocol);
 
     int closeSocket(int socket);
 
-    int setSockopt(int socket, int level, int opt, long val, int len);
+    int setSockopt(int socket, int level, int opt, int val);
 
     int getErrOpt(int socket);
 
@@ -102,7 +106,7 @@ public interface NetBindings {
 
         @Override
         public int solSocketCode() {
-            return POSIX_BINDINGS.solSocket();
+            return POSIX_BINDINGS.solSocketCode();
         }
 
         @Override
@@ -132,17 +136,27 @@ public interface NetBindings {
 
         @Override
         public int soReuseAddrCode() {
-            return POSIX_BINDINGS.soReuseaddr();
+            return POSIX_BINDINGS.soReuseaddrCode();
         }
 
         @Override
         public int tcpNoDelayCode() {
-            return POSIX_BINDINGS.tcpNodelay();
+            return POSIX_BINDINGS.tcpNodelayCode();
         }
 
         @Override
         public int ipv6OnlyCode() {
-            return POSIX_BINDINGS.ipv6V6only();
+            return POSIX_BINDINGS.ipv6V6onlyCode();
+        }
+
+        @Override
+        public int soRcvbufCode() {
+            return POSIX_BINDINGS.soRcvbufCode();
+        }
+
+        @Override
+        public int soSndbufCode() {
+            return POSIX_BINDINGS.soSndbufCode();
         }
 
         @Override
@@ -156,8 +170,8 @@ public interface NetBindings {
         }
 
         @Override
-        public int setSockopt(int socket, int level, int opt, long val, int len) {
-            return POSIX_BINDINGS.setSockOpt(socket, level, opt, val, len);
+        public int setSockopt(int socket, int level, int opt, int val) {
+            return POSIX_BINDINGS.setSockOpt(socket, level, opt, val);
         }
 
         @Override
@@ -265,7 +279,7 @@ public interface NetBindings {
 
         @Override
         public int solSocketCode() {
-            return WIN_BINDINGS.solSocket();
+            return WIN_BINDINGS.solSocketCode();
         }
 
         @Override
@@ -295,17 +309,27 @@ public interface NetBindings {
 
         @Override
         public int soReuseAddrCode() {
-            return WIN_BINDINGS.soReuseaddr();
+            return WIN_BINDINGS.soReuseaddrCode();
         }
 
         @Override
         public int tcpNoDelayCode() {
-            return WIN_BINDINGS.tcpNodelay();
+            return WIN_BINDINGS.tcpNodelayCode();
         }
 
         @Override
         public int ipv6OnlyCode() {
-            return WIN_BINDINGS.ipv6V6only();
+            return WIN_BINDINGS.ipv6V6onlyCode();
+        }
+
+        @Override
+        public int soRcvbufCode() {
+            return WIN_BINDINGS.soRcvbufCode();
+        }
+
+        @Override
+        public int soSndbufCode() {
+            return WIN_BINDINGS.soSndbufCode();
         }
 
         @Override
@@ -319,8 +343,8 @@ public interface NetBindings {
         }
 
         @Override
-        public int setSockopt(int socket, int level, int opt, long val, int len) {
-            return WIN_BINDINGS.setSockOpt(socket, level, opt, val, len);
+        public int setSockopt(int socket, int level, int opt, int val) {
+            return WIN_BINDINGS.setSockOpt(socket, level, opt, val);
         }
 
         @Override

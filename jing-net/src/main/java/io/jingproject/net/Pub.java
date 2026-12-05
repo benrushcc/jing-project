@@ -22,7 +22,7 @@ public sealed interface Pub permits Pub.SocketPub, Pub.EfdPub {
             int r = NetBindings.IMPL.writeInt(socket, value);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to write int to socket, err : " + err);
+                throw new ForeignException("failed to write int to socket", err);
             }
         }
     }
@@ -42,7 +42,7 @@ public sealed interface Pub permits Pub.SocketPub, Pub.EfdPub {
             int r = LINUX_BINDINGS.writeEfd(efd, value);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to write to eventfd, err : " + err);
+                throw new ForeignException("failed to write to eventfd", err);
             }
         }
     }

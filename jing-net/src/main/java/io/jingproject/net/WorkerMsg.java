@@ -13,37 +13,30 @@ public sealed interface WorkerMsg {
     int CLOSE = 4;
 
     record ConfigureMsg(
-        ChannelRef ref,
+        ChRef ref,
         Loc local,
+        int backlog,
         Loc remote,
         Map<String, NetOption> options,
         List<Object> resources,
         List<Class<?>> inboundHandlers,
         List<Class<?>> outboundHandlers
     ) implements WorkerMsg {
-        public ConfigureMsg {
 
-        }
     }
 
     record RefMsg(
-            ChannelRef ref,
+            ChRef ref,
             int type,
             Object val1,
             Object val2
     ) implements WorkerMsg {
-        public RefMsg {
 
-        }
     }
 
     record ShutdownMsg(
             Duration duration
     ) implements WorkerMsg {
-        public ShutdownMsg {
-            if(duration == null) {
-                throw new NetException("shutdown duration cannot be null");
-            }
-        }
+
     }
 }

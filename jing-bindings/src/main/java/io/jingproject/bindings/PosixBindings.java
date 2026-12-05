@@ -60,47 +60,53 @@ public interface PosixBindings {
     @Downcall(methodName = "jing_posix_send_block_code",critical = true)
     int sendBlockCode();
 
-    @Downcall(methodName = "jing_posix_af_inet_code",critical = true)
+    @Downcall(methodName = "jing_posix_af_inet_code", critical = true)
     int afInetCode();
 
-    @Downcall(methodName = "jing_posix_af_inet6_code",critical = true)
+    @Downcall(methodName = "jing_posix_af_inet6_code", critical = true)
     int afInet6Code();
 
-    @Downcall(methodName = "jing_posix_af_unix_code",critical = true)
+    @Downcall(methodName = "jing_posix_af_unix_code", critical = true)
     int afUnixCode();
 
-    @Downcall(methodName = "jing_posix_sol_socket",critical = true)
-    int solSocket();
+    @Downcall(methodName = "jing_posix_sol_socket_code", critical = true)
+    int solSocketCode();
 
-    @Downcall(methodName = "jing_posix_tcp_type_code",critical = true)
+    @Downcall(methodName = "jing_posix_sock_stream_code", critical = true)
     int tcpTypeCode();
 
-    @Downcall(methodName = "jing_posix_udp_type_code",critical = true)
+    @Downcall(methodName = "jing_posix_sock_dgram_code", critical = true)
     int udpTypeCode();
 
-    @Downcall(methodName = "jing_posix_tcp_protocol_code",critical = true)
+    @Downcall(methodName = "jing_posix_ipproto_tcp_code", critical = true)
     int tcpProtocolCode();
 
-    @Downcall(methodName = "jing_posix_udp_protocol_code",critical = true)
+    @Downcall(methodName = "jing_posix_ipproto_udp_code", critical = true)
     int udpProtocolCode();
 
-    @Downcall(methodName = "jing_posix_ipproto_ipv6_code",critical = true)
+    @Downcall(methodName = "jing_posix_ipproto_ipv6_code", critical = true)
     int ipprotoIpv6Code();
 
-    @Downcall(methodName = "jing_posix_so_reuseaddr",critical = true)
-    int soReuseaddr();
+    @Downcall(methodName = "jing_posix_so_reuseaddr_code", critical = true)
+    int soReuseaddrCode();
 
-    @Downcall(methodName = "jing_posix_tcp_nodelay",critical = true)
-    int tcpNodelay();
+    @Downcall(methodName = "jing_posix_tcp_nodelay_code", critical = true)
+    int tcpNodelayCode();
 
-    @Downcall(methodName = "jing_posix_ipv6_v6only",critical = true)
-    int ipv6V6only();
+    @Downcall(methodName = "jing_posix_ipv6_v6only_code", critical = true)
+    int ipv6V6onlyCode();
+
+    @Downcall(methodName = "jing_posix_so_rcvbuf_code", critical = true)
+    int soRcvbufCode();
+
+    @Downcall(methodName = "jing_posix_so_sndbuf_code", critical = true)
+    int soSndbufCode();
 
     @Downcall(methodName = "jing_posix_socket", critical = true)
     int socket(int domain, int type, int protocol);
 
     @Downcall(methodName = "jing_posix_set_sock_opt", critical = true)
-    int setSockOpt(int socket, int level, int opt, long val, int len);
+    int setSockOpt(int socket, int level, int opt, int val);
 
     @Downcall(methodName = "jing_posix_get_err_opt", critical = true)
     int getErrOpt(int socket);

@@ -1,4 +1,5 @@
 package io.jingproject.net;
 
-public class UdpChannel {
+public abstract class Ch {
+
 }

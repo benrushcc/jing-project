@@ -4,33 +4,21 @@ import io.jingproject.common.anno.ProcessorApi;
 
 @ProcessorApi
 @SuppressWarnings("unused")
-public interface TcpOutboundHandler extends NetHandler {
+public interface TcpOutboundHandler extends Handler<TcpCh, TcpFailure> {
 
-    default void onInit(TcpChannel channel) {
+    default void onBlocked(TcpCh channel) {
         throw new UnsupportedOperationException();
     }
 
-    default void onUpdate(TcpChannel channel, Object data) {
+    default void onMsg(TcpCh channel, Object msg) {
         throw new UnsupportedOperationException();
     }
 
-    default void onBlocked(TcpChannel channel) {
+    default void onTimeout(TcpCh channel, Object msg) {
         throw new UnsupportedOperationException();
     }
 
-    default void onMsg(TcpChannel channel, Object msg) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onTimeout(TcpChannel channel, Object msg) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onClosure(TcpChannel channel) {
-        throw new UnsupportedOperationException();
-    }
-
-    default void onRemoved(TcpChannel channel) {
+    default void onClosure(TcpCh channel) {
         throw new UnsupportedOperationException();
     }
 

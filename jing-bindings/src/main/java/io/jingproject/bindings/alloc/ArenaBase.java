@@ -9,6 +9,8 @@ import io.jingproject.ffm.ForeignException;
 import io.jingproject.ffm.Libs;
 import io.jingproject.ffm.NativeSegmentAccess;
 
+import java.util.Objects;
+
 // base class of an arena that reserves a large virtual memory up front and
 // commits pages on demand, serving as the backing store of ArenaAllocator
 
@@ -16,20 +18,11 @@ import io.jingproject.ffm.NativeSegmentAccess;
 @Fragile
 public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBase.WinArenaBase, ArenaBase.PosixArenaBase {
 
-    public static ArenaBase newInstance(long size, int count, int initialPages) {
-        if(size <= 0L) {
-            throw new IllegalArgumentException("size must be positive");
-        }
-        if(count <= 0) {
-            throw new IllegalArgumentException("count must be positive");
-        }
-        if(initialPages <= 0) {
-            throw new IllegalArgumentException("initialPages must be positive");
-        }
+    public static ArenaBase newInstance(long size, int shrinkThreshold, int initialPages) {
         if (Os.current() == Os.WINDOWS) {
-            return new WinArenaBase(size, count, initialPages);
+            return new WinArenaBase(size, shrinkThreshold, initialPages);
         }
-        return new PosixArenaBase(size, count, initialPages);
+        return new PosixArenaBase(size, shrinkThreshold, initialPages);
     }
 
     protected final long addr;
@@ -41,10 +34,12 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
     private int cnt;
 
     protected ArenaBase(long size, int shrinkThreshold, int initialPages) {
-        long alignedSize = Utils.alignUp(size, granularity());
-        long initialCommit = Math.multiplyExact(initialPages, pageSize());
+        long granularity = granularity();
+        long pageSize = pageSize();
+        long alignedSize = Utils.alignUp(size, granularity);
+        long initialCommit = Math.multiplyExact(initialPages, pageSize);
         if(alignedSize < initialCommit) {
-            throw new ForeignException("size too small : " + alignedSize);
+            throw new ForeignException("arena size too small : " + alignedSize);
         }
         this.addr = reserve(alignedSize);
         this.bound = Math.addExact(addr, alignedSize);
@@ -53,12 +48,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         this.committed = Math.addExact(addr, initialCommit);
         this.peak = -1L;
         this.cnt = 0;
-        try {
-            commit(addr, initialCommit);
-        } catch (ForeignException e) {
-            release();
-            throw e;
-        }
+        commit(addr, initialCommit);
     }
 
     public long pos() {
@@ -73,13 +63,14 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         long alignedPos = Utils.alignUp(pos, alignment);
         long newPos = Math.addExact(alignedPos, size);
         if(newPos > bound) {
-            throw new ForeignException("arena out of range : " + newPos);
+            return 0L;
         }
         if(newPos > committed) {
             long grown = Math.addExact(committed, committed) - addr;
-            long newCommitted = newPos > grown ? Utils.alignUp(newPos, pageSize()) : grown;
+            long pageSize = pageSize();
+            long newCommitted = newPos > grown ? Utils.alignUp(newPos, pageSize) : grown;
             if(newCommitted > bound) {
-                throw new ForeignException("arena out of range : " + newCommitted);
+                return 0L;
             }
             commit(committed, newCommitted - committed);
             committed = newCommitted;
@@ -129,7 +120,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
 
     // windows arena backed by VirtualAlloc and VirtualFree
     static final class WinArenaBase extends ArenaBase {
-        private static final WinBindings WIN_BINDINGS = Libs.impl(WinBindings.class);
+        private static final WinBindings WIN_BINDINGS = Objects.requireNonNull(Libs.impl(WinBindings.class), "cannot initialize windows system bindings");
         private static final long GRANULARITY;
         private static final long PAGESIZE;
         private static final int MEM_RESERVE;
@@ -139,9 +130,6 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         private static final int PAGE_READWRITE;
 
         static {
-            if(WIN_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize windows system bindings");
-            }
             GRANULARITY = WIN_BINDINGS.winAllocateGranularity();
             PAGESIZE = WIN_BINDINGS.winPageSize();
             if(GRANULARITY < 0L || Long.bitCount(GRANULARITY) != 1 || PAGESIZE < 0L || Long.bitCount(PAGESIZE) != 1) {
@@ -154,8 +142,8 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             PAGE_READWRITE = WIN_BINDINGS.winPageReadWrite();
         }
 
-        WinArenaBase(long size, int count, int initialPages) {
-            super(size, count, initialPages);
+        WinArenaBase(long size, int shrinkThreshold, int initialPages) {
+            super(size, shrinkThreshold, initialPages);
         }
 
         @Override
@@ -173,7 +161,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             long addr = WIN_BINDINGS.winVirtualAlloc(0L, size, MEM_RESERVE, PAGE_READWRITE);
             if(NativeSegmentAccess.isErrPtr(addr)) {
                 int err = NativeSegmentAccess.errCode(addr);
-                throw new ForeignException("failed to reserve memory, err : " + err);
+                throw new ForeignException("failed to reserve memory", err);
             }
             return addr;
         }
@@ -182,7 +170,8 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         protected void release() {
             int r = WIN_BINDINGS.winVirtualFree(addr, 0L, MEM_RELEASE);
             if(r < 0) {
-                throw new ForeignException("failed to release memory, err : " + -r);
+                int err = -r;
+                throw new ForeignException("failed to release memory", err);
             }
         }
 
@@ -191,7 +180,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             long r = WIN_BINDINGS.winVirtualAlloc(addr, size, MEM_COMMIT, PAGE_READWRITE);
             if(NativeSegmentAccess.isErrPtr(r)) {
                 int err = NativeSegmentAccess.errCode(r);
-                throw new ForeignException("failed to commit memory, err : " + err);
+                throw new ForeignException("failed to commit memory", err);
             }
         }
 
@@ -200,14 +189,14 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             int r = WIN_BINDINGS.winVirtualFree(addr, size, MEM_DECOMMIT);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to uncommit memory, err : " + err);
+                throw new ForeignException("failed to uncommit memory", err);
             }
         }
     }
 
     // posix arena backed by mmap/munmap
     static final class PosixArenaBase extends ArenaBase {
-        private static final PosixBindings POSIX_BINDINGS = Libs.impl(PosixBindings.class);
+        private static final PosixBindings POSIX_BINDINGS = Objects.requireNonNull(Libs.impl(PosixBindings.class), "cannot initialize posix system bindings");
         private static final long PAGESIZE;
         private static final int PROT_READ;
         private static final int PROT_WRITE;
@@ -216,9 +205,6 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         private static final int MADV_FREE;
 
         static {
-            if(POSIX_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize posix system bindings");
-            }
             PAGESIZE = POSIX_BINDINGS.posixPageSize();
             if(PAGESIZE < 0L || Long.bitCount(PAGESIZE) != 1) {
                 throw new ExceptionInInitializerError("pageSize must be positive and power of two");
@@ -230,8 +216,8 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             MADV_FREE = POSIX_BINDINGS.posixMadvFree();
         }
 
-        PosixArenaBase(long size, int count, int initialPages) {
-            super(size, count, initialPages);
+        PosixArenaBase(long size, int shrinkThreshold, int initialPages) {
+            super(size, shrinkThreshold, initialPages);
         }
 
         @Override
@@ -249,7 +235,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             long addr = POSIX_BINDINGS.posixMmap(0L, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0L);
             if (NativeSegmentAccess.isErrPtr(addr)) {
                 int err = NativeSegmentAccess.errCode(addr);
-                throw new ForeignException("failed to reserve memory, err : " + err);
+                throw new ForeignException("failed to reserve memory", err);
             }
             return addr;
         }
@@ -259,7 +245,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             int r = POSIX_BINDINGS.posixMunmap(addr, bound - addr);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to release memory, err : " + err);
+                throw new ForeignException("failed to release memory", err);
             }
         }
 
@@ -273,7 +259,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
             int r = POSIX_BINDINGS.posixMadvise(addr, size, MADV_FREE);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to uncommit memory, err : " + err);
+                throw new ForeignException("failed to uncommit memory", err);
             }
         }
     }

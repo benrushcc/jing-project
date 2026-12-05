@@ -1,12 +1,12 @@
 package io.jingproject.net;
 
-import io.jingproject.common.BatchQueue;
+import io.jingproject.common.MpscQueue;
 
 import java.time.Duration;
 
-public final class TcpChannelRef extends ChannelRef {
+public final class TcpChRef extends ChRef {
 
-    public TcpChannelRef(int slot, BatchQueue<WorkerMsg> queue) {
+    public TcpChRef(int slot, MpscQueue<WorkerMsg> queue) {
         super(slot, queue);
     }
 

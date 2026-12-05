@@ -3,7 +3,7 @@ package io.jingproject.common;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
-public final class BatchQueue<T> {
+public final class MpscQueue<T> {
     private final Object[] items;
     private final ReentrantLock lock;
     private final Condition notEmpty;
@@ -11,7 +11,7 @@ public final class BatchQueue<T> {
     private int pIndex;
     private int cIndex;
 
-    public BatchQueue(int size) {
+    public MpscQueue(int size) {
         this.items = new Object[size];
         this.lock = new ReentrantLock();
         this.notEmpty = lock.newCondition();

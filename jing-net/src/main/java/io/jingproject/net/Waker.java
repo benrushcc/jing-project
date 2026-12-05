@@ -3,6 +3,7 @@ package io.jingproject.net;
 import io.jingproject.bindings.LinuxBindings;
 import io.jingproject.bindings.PosixBindings;
 import io.jingproject.common.anno.Fragile;
+import io.jingproject.ffm.ForeignException;
 import io.jingproject.ffm.Libs;
 
 import java.io.IOException;
@@ -15,7 +16,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Fragile
-public interface Waker extends AutoCloseable {
+public sealed interface Waker extends AutoCloseable permits Waker.UdsWaker, Waker.EfdWaker, Waker.SpairWaker {
     Pub pub();
 
     Sub sub();
@@ -33,65 +34,67 @@ public interface Waker extends AutoCloseable {
         private final int pubSocket;
         private final int subSocket;
 
-        UdsWaker() {
-            try(Arena arena = Arena.ofConfined()) {
-                int counter = COUNTER.getAndIncrement();
-                Path udsPath = Path.of(TMP_DIR, PREFIX + ProcessHandle.current().pid() + "_" + counter + SUFFIX).toAbsolutePath();
-                if (Files.exists(udsPath, LinkOption.NOFOLLOW_LINKS)) {
-                    throw new NetException("file already exists : " + udsPath);
-                }
-                int server = NetBindings.IMPL.socket(AF_UNIX, SOCK_STREAM, 0);
-                if(server < 0) {
-                    int err = -server;
-                    throw new NetException("failed to create uds server socket, err : " + err);
-                }
-                MemorySegment seg = arena.allocateFrom(udsPath.toString());
-                int bindResult = NetBindings.IMPL.udsBind(server, seg.address(), seg.byteSize());
-                if(bindResult < 0) {
-                    int err = -bindResult;
-                    throw new NetException("failed to bind uds server socket, err : " + err);
-                }
-                int listenResult = NetBindings.IMPL.listen(server, 1);
-                if(listenResult < 0) {
-                    int err = -listenResult;
-                    throw new NetException("failed to listen uds server socket, err : " + err);
-                }
-                int ps = NetBindings.IMPL.socket(AF_UNIX, SOCK_STREAM, 0);
-                if(ps < 0) {
-                    int err = -ps;
-                    throw new NetException("failed to create uds server socket, err : " + err);
-                }
-                int connectResult = NetBindings.IMPL.udsConnect(ps, seg.address(), seg.byteSize());
-                if(connectResult < 0) {
-                    int err = -connectResult;
-                    throw new NetException("failed to connect uds server socket, err : " + err);
-                }
-                int ss = NetBindings.IMPL.udsAccept(server);
-                if(ss < 0) {
-                    int err = -ss;
-                    throw new NetException("failed to accept uds server socket, err : " + err);
-                }
-                int pr = NetBindings.IMPL.setNonBlocking(ps);
-                if(pr < 0) {
-                    int err = -pr;
-                    throw new NetException("failed to set uds pub socket as non-blocking, err : " + err);
-                }
-                int sr = NetBindings.IMPL.setNonBlocking(ss);
-                if(sr < 0) {
-                    int err = -sr;
-                    throw new NetException("failed to set uds sub socket as non-blocking, err : " + err);
-                }
-                int closeResult = NetBindings.IMPL.closeSocket(server);
-                if(closeResult < 0) {
-                    int err = -closeResult;
-                    throw new NetException("failed to close uds server socket, err : " + err);
-                }
-                Files.delete(udsPath);
-                this.pubSocket = ps;
-                this.subSocket = ss;
-            } catch (IOException e) {
-                throw new NetException("failed to remove unix domain socket file", e);
+        public UdsWaker() {
+            int counter = COUNTER.getAndIncrement();
+            Path udsPath = Path.of(TMP_DIR, PREFIX + ProcessHandle.current().pid() + "_" + counter + SUFFIX).toAbsolutePath();
+            if (Files.exists(udsPath, LinkOption.NOFOLLOW_LINKS)) {
+                throw new ForeignException("file already exists : " + udsPath);
             }
+            int server = NetBindings.IMPL.socket(AF_UNIX, SOCK_STREAM, 0);
+            if(server < 0) {
+                int err = -server;
+                throw new ForeignException("failed to create uds server socket", err);
+            }
+            int ps = NetBindings.IMPL.socket(AF_UNIX, SOCK_STREAM, 0);
+            if(ps < 0) {
+                int err = -ps;
+                throw new ForeignException("failed to create uds server socket", err);
+            }
+            try(Arena arena = Arena.ofConfined()) {
+                MemorySegment seg = arena.allocateFrom(udsPath.toString());
+                int br = NetBindings.IMPL.udsBind(server, seg.address(), seg.byteSize());
+                if(br < 0) {
+                    int err = -br;
+                    throw new ForeignException("failed to bind uds server socket", err);
+                }
+                int lr = NetBindings.IMPL.listen(server, 1);
+                if(lr < 0) {
+                    int err = -lr;
+                    throw new ForeignException("failed to listen uds server socket", err);
+                }
+                int cr = NetBindings.IMPL.udsConnect(ps, seg.address(), seg.byteSize());
+                if(cr < 0) {
+                    int err = -cr;
+                    throw new ForeignException("failed to connect uds server socket", err);
+                }
+            }
+            int ss = NetBindings.IMPL.udsAccept(server);
+            if(ss < 0) {
+                int err = -ss;
+                throw new ForeignException("failed to accept uds server socket", err);
+            }
+            int pr = NetBindings.IMPL.setNonBlocking(ps);
+            if(pr < 0) {
+                int err = -pr;
+                throw new ForeignException("failed to set uds pub socket as non-blocking", err);
+            }
+            int sr = NetBindings.IMPL.setNonBlocking(ss);
+            if(sr < 0) {
+                int err = -sr;
+                throw new ForeignException("failed to set uds sub socket as non-blocking", err);
+            }
+            int cr = NetBindings.IMPL.closeSocket(server);
+            if(cr < 0) {
+                int err = -cr;
+                throw new ForeignException("failed to close uds server socket", err);
+            }
+            try {
+                Files.delete(udsPath);
+            } catch (IOException e) {
+                throw new ForeignException("failed to remove unix domain socket file", e);
+            }
+            this.pubSocket = ps;
+            this.subSocket = ss;
         }
 
         @Override
@@ -109,12 +112,12 @@ public interface Waker extends AutoCloseable {
             int pr = NetBindings.IMPL.closeSocket(pubSocket);
             if(pr < 0) {
                 int err = -pr;
-                throw new NetException("failed to close uds pub socket, err : " + err);
+                throw new ForeignException("failed to close uds pub socket, err : " + err);
             }
             int sr = NetBindings.IMPL.closeSocket(subSocket);
             if(sr < 0) {
                 int err = -sr;
-                throw new NetException("failed to close uds sub socket, err : " + err);
+                throw new ForeignException("failed to close uds sub socket, err : " + err);
             }
         }
     }
@@ -133,7 +136,7 @@ public interface Waker extends AutoCloseable {
             int fd = LINUX_BINDINGS.eventfd(EFD_CLOEXEC | EFD_NONBLOCK);
             if(fd < 0) {
                 int err = -fd;
-                throw new NetException("failed to create eventfd, err : " + err);
+                throw new ForeignException("failed to create eventfd, err : " + err);
             }
             this.efd = fd;
         }
@@ -153,7 +156,7 @@ public interface Waker extends AutoCloseable {
             int r = POSIX_BINDINGS.posixClose(efd);
             if (r < 0) {
                 int err = -r;
-                throw new NetException("failed to close eventfd, err : " + err);
+                throw new ForeignException("failed to close eventfd, err : " + err);
             }
         }
     }
@@ -172,17 +175,17 @@ public interface Waker extends AutoCloseable {
             int f1 = (int) socketpair;
             if(f0 < 0) {
                 int err = -f0;
-                throw new NetException("failed to create spair, err : " + err);
+                throw new ForeignException("failed to create spair, err : " + err);
             }
             int r0 = NetBindings.IMPL.setNonBlocking(f0);
             if(r0 < 0) {
                 int err = -r0;
-                throw new NetException("failed to set spair pub socket as non-blocking, err : " + err);
+                throw new ForeignException("failed to set spair pub socket as non-blocking, err : " + err);
             }
             int r1 = NetBindings.IMPL.setNonBlocking(f1);
             if(r1 < 0) {
                 int err = -r1;
-                throw new NetException("failed to set spair sub socket as non-blocking, err : " + err);
+                throw new ForeignException("failed to set spair sub socket as non-blocking, err : " + err);
             }
             pubSocket = f0;
             subSocket = f1;
@@ -203,12 +206,12 @@ public interface Waker extends AutoCloseable {
             int pr = NetBindings.IMPL.closeSocket(pubSocket);
             if(pr < 0) {
                 int err = -pr;
-                throw new NetException("failed to close spair pub socket, err : " + err);
+                throw new ForeignException("failed to close spair pub socket, err : " + err);
             }
             int sr = NetBindings.IMPL.closeSocket(subSocket);
             if(sr < 0) {
                 int err = -sr;
-                throw new NetException("failed to close spair sub socket, err : " + err);
+                throw new ForeignException("failed to close spair sub socket, err : " + err);
             }
         }
     }

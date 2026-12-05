@@ -1,6 +1,6 @@
 package io.jingproject.net;
 
-import io.jingproject.common.BatchQueue;
+import io.jingproject.common.MpscQueue;
 import io.jingproject.common.LifeCycle;
 
 import java.util.List;
@@ -11,7 +11,7 @@ public final class Coor implements LifeCycle {
     private final List<Entry> entries;
 
     private record Entry(
-            BatchQueue<WorkerMsg> queue,
+            MpscQueue<WorkerMsg> queue,
             Slots slots,
             Thread workerThread
     ) {
@@ -24,7 +24,7 @@ public final class Coor implements LifeCycle {
     public Coor(NetConfig config) {
         this.config = config;
         this.entries = IntStream.range(0, config.threadPairs()).mapToObj(i -> {
-            BatchQueue<WorkerMsg> queue = new BatchQueue<>(config.workerQueueSize());
+            MpscQueue<WorkerMsg> queue = new MpscQueue<>(config.workerQueueSize());
             Slots slots = new Slots();
             Worker worker = new Worker(config, queue, slots, i);
             Thread workerThread = Thread.ofPlatform().name(config.workerThreadNamePrefix(), i).unstarted(worker);
@@ -36,7 +36,7 @@ public final class Coor implements LifeCycle {
         return config;
     }
 
-    public BatchQueue<WorkerMsg> queue(int seq) {
+    public MpscQueue<WorkerMsg> queue(int seq) {
         return entries.get(seq).queue();
     }
 

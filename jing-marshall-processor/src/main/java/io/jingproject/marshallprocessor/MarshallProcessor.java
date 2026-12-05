@@ -125,11 +125,12 @@ public final class MarshallProcessor extends AbstractProcessor {
             }
             superType = AnnoUtil.castTypeElement(superElement).getSuperclass();
         }
-        // must have no-arg constructor
+        // must have mandated no-arg constructor
         if (t.getEnclosedElements().stream().noneMatch(e -> e.getKind() == ElementKind.CONSTRUCTOR
+                && elements.getOrigin(e) == Elements.Origin.MANDATED
                 && e.getModifiers().contains(Modifier.PUBLIC)
                 && AnnoUtil.castExecutableElement(e).getParameters().isEmpty())) {
-            throw new AnnotationProcessorException("no-arg constructor not found : " + t.getQualifiedName());
+            throw new AnnotationProcessorException("mandated no-arg constructor not found : " + t.getQualifiedName());
         }
         List<? extends Element> fields = t.getEnclosedElements().stream().filter(e -> e.getKind() == ElementKind.FIELD
                 && !e.getModifiers().contains(Modifier.STATIC)).toList();

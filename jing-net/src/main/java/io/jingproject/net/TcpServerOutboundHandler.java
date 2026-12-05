@@ -1,24 +1,24 @@
 package io.jingproject.net;
 
-public interface TcpServerOutboundHandler extends NetHandler {
+public interface TcpServerOutboundHandler extends Handler<TcpServerCh, TcpServerFailure> {
 
-    default void onInit(TcpServerChannel channel) {
+    default void onInit(TcpServerCh channel) {
         throw new UnsupportedOperationException();
     }
 
-    default void onUpdate(TcpServerChannel channel, Object oldData, Object newData) {
+    default void onUpdate(TcpServerCh channel, Object oldData, Object newData) {
         throw new UnsupportedOperationException();
     }
 
-    default void onTimeout(TcpServerChannel channel, Object msg) {
+    default void onTimeout(TcpServerCh channel, Object msg) {
         throw new UnsupportedOperationException();
     }
 
-    default void onClosure(TcpServerChannel channel) {
+    default void onClosure(TcpServerCh channel) {
         throw new UnsupportedOperationException();
     }
 
-    default void onRemoved(TcpServerChannel channel) {
+    default void onRemoved(TcpServerCh channel) {
         throw new UnsupportedOperationException();
     }
 

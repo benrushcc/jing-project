@@ -85,15 +85,13 @@ JING_EXPORT_SYMBOL int jing_win_wsa_startup(void);
 
 JING_EXPORT_SYMBOL int jing_win_connect_block_code(void);
 
-JING_EXPORT_SYMBOL int jing_win_send_block_code(void);
-
 JING_EXPORT_SYMBOL int jing_win_af_inet_code(void);
 
 JING_EXPORT_SYMBOL int jing_win_af_inet6_code(void);
 
 JING_EXPORT_SYMBOL int jing_win_af_unix_code(void);
 
-JING_EXPORT_SYMBOL int jing_win_sol_socket(void);
+JING_EXPORT_SYMBOL int jing_win_sol_socket_code(void);
 
 JING_EXPORT_SYMBOL int jing_win_sock_stream_code(void);
 
@@ -105,18 +103,21 @@ JING_EXPORT_SYMBOL int jing_win_ipproto_udp_code(void);
 
 JING_EXPORT_SYMBOL int jing_win_ipproto_ipv6_code(void);
 
-JING_EXPORT_SYMBOL int jing_win_so_reuseaddr(void);
+JING_EXPORT_SYMBOL int jing_win_so_reuseaddr_code(void);
 
-JING_EXPORT_SYMBOL int jing_win_tcp_nodelay(void);
+JING_EXPORT_SYMBOL int jing_win_tcp_nodelay_code(void);
 
-JING_EXPORT_SYMBOL int jing_win_ipv6_v6only(void);
+JING_EXPORT_SYMBOL int jing_win_ipv6_v6only_code(void);
+
+JING_EXPORT_SYMBOL int jing_win_so_rcvbuf_code(void);
+
+JING_EXPORT_SYMBOL int jing_win_so_sndbuf_code(void);
 
 JING_EXPORT_SYMBOL int jing_win_socket(int domain, int type, int protocol);
 
 JING_EXPORT_SYMBOL int jing_win_closesocket(int socket);
 
-JING_EXPORT_SYMBOL int jing_win_set_sock_opt(int socket, int level, int opt,
-                                             const char* val, int len);
+JING_EXPORT_SYMBOL int jing_win_set_sock_opt(int socket, int level, int opt, int val);
 
 JING_EXPORT_SYMBOL int jing_win_get_err_opt(int socket);
 

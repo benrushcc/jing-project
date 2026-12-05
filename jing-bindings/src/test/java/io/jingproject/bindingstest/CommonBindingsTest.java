@@ -1,19 +1,15 @@
 package io.jingproject.bindingstest;
 
-import io.jingproject.bindings.CommonBinding;
+import io.jingproject.bindings.CommonBindings;
 import io.jingproject.common.Utils;
 import io.jingproject.ffm.Libs;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-public class CommonBindingTest {
-    private static final CommonBinding COMMON_BINDING = Libs.impl(CommonBinding.class);
+import java.util.Objects;
 
-    static {
-        if(COMMON_BINDING == null) {
-            throw new ExceptionInInitializerError("native library not available");
-        }
-    }
+public class CommonBindingsTest {
+    private static final CommonBindings COMMON_BINDING = Objects.requireNonNull(Libs.impl(CommonBindings.class), "cannot initialize common bindings");
 
     @Test
     public void versionTest() {

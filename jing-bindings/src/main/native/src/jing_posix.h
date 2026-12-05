@@ -82,28 +82,31 @@ JING_EXPORT_SYMBOL int jing_posix_af_inet6_code(void);
 
 JING_EXPORT_SYMBOL int jing_posix_af_unix_code(void);
 
-JING_EXPORT_SYMBOL int jing_posix_sol_socket(void);
+JING_EXPORT_SYMBOL int jing_posix_sol_socket_code(void);
 
-JING_EXPORT_SYMBOL int jing_posix_tcp_type_code(void);
+JING_EXPORT_SYMBOL int jing_posix_sock_stream_code(void);
 
-JING_EXPORT_SYMBOL int jing_posix_udp_type_code(void);
+JING_EXPORT_SYMBOL int jing_posix_sock_dgram_code(void);
 
-JING_EXPORT_SYMBOL int jing_posix_tcp_protocol_code(void);
+JING_EXPORT_SYMBOL int jing_posix_ipproto_tcp_code(void);
 
-JING_EXPORT_SYMBOL int jing_posix_udp_protocol_code(void);
+JING_EXPORT_SYMBOL int jing_posix_ipproto_udp_code(void);
 
 JING_EXPORT_SYMBOL int jing_posix_ipproto_ipv6_code(void);
 
-JING_EXPORT_SYMBOL int jing_posix_so_reuseaddr(void);
+JING_EXPORT_SYMBOL int jing_posix_so_reuseaddr_code(void);
 
-JING_EXPORT_SYMBOL int jing_posix_tcp_nodelay(void);
+JING_EXPORT_SYMBOL int jing_posix_tcp_nodelay_code(void);
 
-JING_EXPORT_SYMBOL int jing_posix_ipv6_v6only(void);
+JING_EXPORT_SYMBOL int jing_posix_ipv6_v6only_code(void);
+
+JING_EXPORT_SYMBOL int jing_posix_so_rcvbuf_code(void);
+
+JING_EXPORT_SYMBOL int jing_posix_so_sndbuf_code(void);
 
 JING_EXPORT_SYMBOL int jing_posix_socket(int domain, int type, int protocol);
 
-JING_EXPORT_SYMBOL int jing_posix_set_sock_opt(int socket, int level, int opt,
-                                               const void* val, int len);
+JING_EXPORT_SYMBOL int jing_posix_set_sock_opt(int socket, int level, int opt, int val);
 
 JING_EXPORT_SYMBOL int jing_posix_get_err_opt(int socket);
 

@@ -9,6 +9,7 @@ import io.jingproject.ffm.Libs;
 import io.jingproject.ffm.NativeSegmentAccess;
 
 import java.lang.foreign.ValueLayout;
+import java.util.Objects;
 
 // a sealed allocator interface for the jing project's memory management.
 @Fragile
@@ -35,24 +36,24 @@ public sealed interface Allocator extends AutoCloseable
         return new ArenaAllocator(arenaBase);
     }
 
+    // returns the minimum alignment requirement for alloc
     long maxAlign();
 
+    // allocates memory of the given size, returns 0L on failure
     long alloc(long size);
 
+    // allocates memory with the given alignment; alignment must be a power-of-two multiple of maxAlign
     long alignedAlloc(long size, long alignment);
 
     @Override
     void close();
 
     final class WinMallocAllocator implements Allocator {
-        private static final WinBindings WIN_BINDINGS = Libs.impl(WinBindings.class);
+        private static final WinBindings WIN_BINDINGS = Objects.requireNonNull(Libs.impl(WinBindings.class), "cannot initialize windows system bindings");
         private static final long PROCESS_HEAP;
         private static final long MAX_ALIGN;
 
         static {
-            if(WIN_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize windows system bindings");
-            }
             MAX_ALIGN = WIN_BINDINGS.winMaxAlign();
             if(MAX_ALIGN < ValueLayout.ADDRESS.byteAlignment() || Long.bitCount(MAX_ALIGN) != 1) {
                 throw new ExceptionInInitializerError("illegal alignment : " + MAX_ALIGN);
@@ -80,20 +81,12 @@ public sealed interface Allocator extends AutoCloseable
 
         @Override
         public long alloc(long size) {
-            long r = WIN_BINDINGS.winAlloc(PROCESS_HEAP, ctx, size);
-            if(r == 0L) {
-                throw new OutOfMemoryError("failed to perform HeapAlloc on windows system");
-            }
-            return r;
+            return WIN_BINDINGS.winAlloc(PROCESS_HEAP, ctx, size);
         }
 
         @Override
         public long alignedAlloc(long size, long alignment) {
-            long r = WIN_BINDINGS.winAlignedAlloc(PROCESS_HEAP, ctx, size, alignment);
-            if(r == 0L) {
-                throw new OutOfMemoryError("failed to perform _aligned_alloc on windows system");
-            }
-            return r;
+            return WIN_BINDINGS.winAlignedAlloc(PROCESS_HEAP, ctx, size, alignment);
         }
 
         @Override
@@ -103,13 +96,10 @@ public sealed interface Allocator extends AutoCloseable
     }
 
     final class PosixMallocAllocator implements Allocator {
-        private static final PosixBindings POSIX_BINDINGS = Libs.impl(PosixBindings.class);
+        private static final PosixBindings POSIX_BINDINGS = Objects.requireNonNull(Libs.impl(PosixBindings.class), "cannot initialize posix system bindings");
         private static final long MAX_ALIGN;
 
         static {
-            if(POSIX_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize posix system bindings");
-            }
             MAX_ALIGN = POSIX_BINDINGS.posixMaxAlign();
             if(MAX_ALIGN < ValueLayout.ADDRESS.byteAlignment() || Long.bitCount(MAX_ALIGN) != 1) {
                 throw new ExceptionInInitializerError("illegal alignment : " + MAX_ALIGN);
@@ -154,13 +144,10 @@ public sealed interface Allocator extends AutoCloseable
     }
 
     final class RpMallocAllocator implements Allocator {
-        private static final RpmallocBindings RPMALLOC_BINDINGS = Libs.impl(RpmallocBindings.class);
+        private static final RpmallocBindings RPMALLOC_BINDINGS = Objects.requireNonNull(Libs.impl(RpmallocBindings.class), "cannot initialize rpmalloc bindings");
         private static final long MAX_ALIGN;
 
         static {
-            if(RPMALLOC_BINDINGS == null) {
-                throw new ExceptionInInitializerError("cannot initialize rpmalloc bindings");
-            }
             MAX_ALIGN = RPMALLOC_BINDINGS.rpMaxAlign();
             if(MAX_ALIGN < ValueLayout.ADDRESS.byteAlignment() || Long.bitCount(MAX_ALIGN) != 1) {
                 throw new ExceptionInInitializerError("illegal alignment : " + MAX_ALIGN);

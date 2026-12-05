@@ -29,7 +29,7 @@ public sealed interface Sub permits Sub.SocketSub, Sub.EfdSub {
             int r = NetBindings.IMPL.readInt(socket);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to read int from socket, err : " + err);
+                throw new ForeignException("failed to read int from socket", err);
             }
             return r;
         }
@@ -55,7 +55,7 @@ public sealed interface Sub permits Sub.SocketSub, Sub.EfdSub {
             int r = LINUX_BINDINGS.readEfd(efd);
             if(r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to read from eventfd, err : " + err);
+                throw new ForeignException("failed to read from eventfd", err);
             }
             return r;
         }
