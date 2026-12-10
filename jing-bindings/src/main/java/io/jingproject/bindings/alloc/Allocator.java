@@ -39,10 +39,10 @@ public sealed interface Allocator extends AutoCloseable
     // returns the minimum alignment requirement for alloc
     long maxAlign();
 
-    // allocates memory of the given size, returns 0L on failure
+    // allocates memory of the given size, throws OOM on failure
     long alloc(long size);
 
-    // allocates memory with the given alignment; alignment must be a power-of-two multiple of maxAlign
+    // allocates memory with the given alignment; alignment must be a power-of-two multiple of maxAlign, throws OOM on failure
     long alignedAlloc(long size, long alignment);
 
     @Override
@@ -81,12 +81,20 @@ public sealed interface Allocator extends AutoCloseable
 
         @Override
         public long alloc(long size) {
-            return WIN_BINDINGS.winAlloc(PROCESS_HEAP, ctx, size);
+            long r = WIN_BINDINGS.winAlloc(PROCESS_HEAP, ctx, size);
+            if(r == 0L) {
+                throw new OutOfMemoryError();
+            }
+            return r;
         }
 
         @Override
         public long alignedAlloc(long size, long alignment) {
-            return WIN_BINDINGS.winAlignedAlloc(PROCESS_HEAP, ctx, size, alignment);
+            long r = WIN_BINDINGS.winAlignedAlloc(PROCESS_HEAP, ctx, size, alignment);
+            if(r == 0L) {
+                throw new OutOfMemoryError();
+            }
+            return r;
         }
 
         @Override
@@ -123,7 +131,7 @@ public sealed interface Allocator extends AutoCloseable
         public long alloc(long size) {
             long r = POSIX_BINDINGS.posixAlloc(ctx, size);
             if(r == 0L) {
-                throw new OutOfMemoryError("failed to perform malloc on posix system");
+                throw new OutOfMemoryError();
             }
             return r;
         }
@@ -132,7 +140,7 @@ public sealed interface Allocator extends AutoCloseable
         public long alignedAlloc(long size, long alignment) {
             long r = POSIX_BINDINGS.posixMemAlign(ctx, size, alignment);
             if(r == 0L) {
-                throw new OutOfMemoryError("failed to perform posix_memalign on posix system");
+                throw new OutOfMemoryError();
             }
             return r;
         }
@@ -171,7 +179,7 @@ public sealed interface Allocator extends AutoCloseable
         public long alloc(long size) {
             long r = RPMALLOC_BINDINGS.rpAlloc(ctx, size);
             if(r == 0L) {
-                throw new OutOfMemoryError("failed to perform malloc on posix system");
+                throw new OutOfMemoryError();
             }
             return r;
         }
@@ -180,7 +188,7 @@ public sealed interface Allocator extends AutoCloseable
         public long alignedAlloc(long size, long alignment) {
             long r = RPMALLOC_BINDINGS.rpAlignedAlloc(ctx, size, alignment);
             if(r == 0L) {
-                throw new OutOfMemoryError("failed to perform posix_memalign on posix system");
+                throw new OutOfMemoryError();
             }
             return r;
         }
@@ -217,12 +225,20 @@ public sealed interface Allocator extends AutoCloseable
 
         @Override
         public long alloc(long size) {
-            return arenaBase.slice(size, 16);
+            long r = arenaBase.slice(size, 16);
+            if(r == 0L) {
+                throw new OutOfMemoryError();
+            }
+            return r;
         }
 
         @Override
         public long alignedAlloc(long size, long alignment) {
-            return arenaBase.slice(size, alignment);
+            long r = arenaBase.slice(size, alignment);
+            if(r == 0L) {
+                throw new OutOfMemoryError();
+            }
+            return r;
         }
 
         @Override

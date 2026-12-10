@@ -195,7 +195,7 @@ accessor for the error code.
 
 ## Usage
 
-User code has two supported entry points.
+User code has two supported node points.
 The typical one is the generated interface.
 The lower-level one is `libDescriptor`.
 
@@ -361,7 +361,7 @@ heap and off-heap memory.
 The effect is noticeable only for a few MB or more.
 But passing large heap memory means handling bigger data batches.
 The call takes longer,
-and blocks safepoint entry for the whole process.
+and blocks safepoint node for the whole process.
 The two effects pull in opposite directions.
 A real application scenario is hard to find.
 

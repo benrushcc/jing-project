@@ -82,26 +82,6 @@ public final class Utils {
         return "_" + base + "$$" + tag;
     }
 
-    public static int roundUp(int value, int alignment) {
-        if(value <= 0) {
-            throw new IllegalArgumentException("value must be positive");
-        }
-        if(alignment <= 0 || (alignment & (alignment - 1)) != 0) {
-            throw new IllegalArgumentException("alignment must be power of 2");
-        }
-        return (Math.addExact(value, alignment - 1)) & -alignment;
-    }
-
-    public static long alignUp(long value, long alignment) {
-        if(value <= 0L) {
-            throw new IllegalArgumentException("value must be positive");
-        }
-        if(alignment <= 0L || (alignment & (alignment - 1L)) != 0L) {
-            throw new IllegalArgumentException("alignment must be power of 2");
-        }
-        return (Math.addExact(value, alignment - 1L)) & -alignment;
-    }
-
     public static short compact(byte b0, byte b1) {
         return switch (ByteOrder.nativeOrder()) {
             case LITTLE_ENDIAN -> (short) (((b1 & 0xFF) << 8) | (b0 & 0xFF));

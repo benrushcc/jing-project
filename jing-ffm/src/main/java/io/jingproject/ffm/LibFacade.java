@@ -11,9 +11,6 @@ public interface LibFacade {
     // the target interface class that this binding implements.
     Class<?> target();
 
-    // the list of operating systems supported by this binding.
-    List<Os> supportedOS();
-
     // the name of the native library.
     // OS-specific prefixes (e.g., "lib") or file extensions
     // (e.g., ".so", ".dll", ".dylib") are resolved at best effort,
@@ -31,6 +28,12 @@ public interface LibFacade {
     // falls back to the platform's native dependency resolution (the OS
     // loader searching the library path on its own).
     List<String> dependsOn();
+
+    // the list of operating systems supported by this binding.
+    List<Os> supportedOS();
+
+    // onLoad method name of this native library.
+    String onLoad();
 
     // the list of method names exported by this native library.
     List<String> methodNames();

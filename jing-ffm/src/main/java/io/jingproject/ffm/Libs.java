@@ -1,6 +1,5 @@
 package io.jingproject.ffm;
 
-import io.jingproject.common.Os;
 import io.jingproject.common.anno.ProcessorApi;
 
 import java.io.File;
@@ -22,7 +21,7 @@ import java.util.*;
 // finally, it searches the default directories specified by java.library.path,
 // which is the default loadLibrary() behavior of the JDK.
 // if a library or function is not found, the program can still start normally
-// as long as the invalid functions are not invoked.
+// as long as the invalid methods are not invoked.
 @ProcessorApi
 public final class Libs {
 
@@ -37,61 +36,49 @@ public final class Libs {
     private static final Map<Class<?>, LibDescriptor> LIB_MAPPINGS;
 
     static {
-        List<LibFacade> facades = ServiceLoader.load(LibFacade.class).stream().map(ServiceLoader.Provider::get).toList();
-        Map<Class<?>, LibDescriptor> libMappings = new HashMap<>();
-        outer : for (LibFacade facade : facades) {
-            if (!facade.supportedOS().contains(Os.current())) {
-                continue ;
+        try {
+            List<LibFacade> facades = ServiceLoader.load(LibFacade.class).stream().map(ServiceLoader.Provider::get).toList();
+            Map<Class<?>, LibDescriptor> libMappings = new HashMap<>();
+            for (LibFacade facade : facades) {
+                libMappings.put(facade.target(), buildLibDescriptor(facade));
             }
-            Arena arena = Arena.ofShared();
-            String libName = facade.libName();
-            List<Path> depPaths = new ArrayList<>();
-            for (String dep : facade.dependsOn()) {
-                String depMappedName = System.mapLibraryName(dep);
-                Path depPath = searchLibrary(depMappedName);
-                if(depPath == null) {
-                    continue outer;
-                }
-                depPaths.add(depPath);
-            }
-            List<SymbolLookup> depLookups = new ArrayList<>();
-            for (Path depPath : depPaths) {
-                try {
-                    depLookups.add(SymbolLookup.libraryLookup(depPath, arena));
-                } catch (Throwable t) {
-                    arena.close();
-                    continue outer;
-                }
-            }
-            String mappedName = System.mapLibraryName(libName);
-            Path libPath = searchLibrary(mappedName);
-            if (libPath == null) {
-                arena.close();
-                continue;
-            }
-            SymbolLookup libLookup;
-            try {
-                libLookup = SymbolLookup.libraryLookup(libPath, arena);
-            } catch (Throwable t) {
-                arena.close();
-                continue;
-            }
-            Map<String, MemorySegment> functions = new HashMap<>();
-            for (String methodName : facade.methodNames()) {
-                MemorySegment addr = libLookup.find(methodName).orElse(MemorySegment.NULL);
-                if (functions.put(methodName, addr) != null) {
-                    arena.close();
-                    throw new ExceptionInInitializerError("duplicate method exposed in ffm library : " + libName);
-                }
-            }
-            LibDescriptor libDescriptor = new LibDescriptor(arena, libName, mappedName, libLookup, List.copyOf(depLookups), libPath, List.copyOf(depPaths), Map.copyOf(functions), facade.impl());
-            libMappings.put(facade.target(), libDescriptor);
+            LIB_MAPPINGS = Map.copyOf(libMappings);
+        } catch (Throwable t) {
+            throw new ExceptionInInitializerError(t);
         }
-        LIB_MAPPINGS = Map.copyOf(libMappings);
     }
 
     private Libs() {
         throw new UnsupportedOperationException("utility class");
+    }
+
+    private static LibDescriptor buildLibDescriptor(LibFacade facade) throws Throwable {
+        List<Path> depPaths = new ArrayList<>();
+        for (String depName : facade.dependsOn()) {
+            String depMappedName = System.mapLibraryName(depName);
+            depPaths.add(Objects.requireNonNull(searchLibrary(depMappedName), "library not found: " + depMappedName));
+        }
+        List<SymbolLookup> depLookups = new ArrayList<>();
+        for (Path depPath : depPaths) {
+            depLookups.add(SymbolLookup.libraryLookup(depPath, Arena.global()));
+        }
+        String libName = facade.libName();
+        String mappedName = System.mapLibraryName(libName);
+        Path libPath = Objects.requireNonNull(searchLibrary(mappedName), "library not found: " + mappedName);
+        SymbolLookup libLookup = SymbolLookup.libraryLookup(libPath, Arena.global());
+        String onLoad = facade.onLoad();
+        if(!onLoad.isBlank()) {
+            MemorySegment m = libLookup.find(onLoad).orElseThrow();
+            int r = (int) Linker.nativeLinker().downcallHandle(m, FunctionDescriptor.of(ValueLayout.JAVA_INT)).invokeExact();
+            if(r != 0) {
+                throw new ForeignException("failed to initialize target library : " + libName + " , onLoad method return value : " + r);
+            }
+        }
+        Map<String, MemorySegment> functions = new HashMap<>();
+        for (String methodName : facade.methodNames()) {
+            functions.put(methodName, libLookup.find(methodName).orElse(MemorySegment.NULL));
+        }
+        return new LibDescriptor(libName, mappedName, libPath, List.copyOf(depPaths), libLookup, List.copyOf(depLookups), onLoad, Map.copyOf(functions), facade.impl());
     }
 
     // library search paths ordered by priority, from most specific to least:
@@ -116,9 +103,6 @@ public final class Libs {
                 r.add(p);
             }
         }
-        if (r.isEmpty()) {
-            throw new ExceptionInInitializerError("cannot initialize library search path");
-        }
         return List.copyOf(r);
     }
 
@@ -139,7 +123,7 @@ public final class Libs {
         if (libDescriptor == null) {
             return MemorySegment.NULL;
         }
-        MemorySegment segment = libDescriptor.functions().get(methodName);
+        MemorySegment segment = libDescriptor.methods().get(methodName);
         if (segment == null) {
             return MemorySegment.NULL;
         }

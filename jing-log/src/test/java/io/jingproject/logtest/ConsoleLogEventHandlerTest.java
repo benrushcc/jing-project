@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 // handler tests: the stdout/stderr outputs are injected so no native handles
-// are acquired, the routing/color/level-text rules are pure functions, and a
+// are acquired, the routing/color/level-text rules are pure methods, and a
 // failing output must disable the handler once and for all
 public class ConsoleLogEventHandlerTest {
     private static final Instant NOW = Instant.parse("2026-09-19T03:04:05.123Z");

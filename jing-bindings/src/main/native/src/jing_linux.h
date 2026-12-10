@@ -4,6 +4,8 @@
 #include "jing_common.h"
 #if defined(JING_OS_LINUX) && JING_OS_LINUX
 #include <sys/epoll.h>
+JING_EXPORT_SYMBOL int jing_linux_eintr(void);
+
 JING_EXPORT_SYMBOL int jing_linux_epoll_in(void);
 
 JING_EXPORT_SYMBOL int jing_linux_epoll_out(void);

@@ -7,6 +7,10 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 
+int jing_linux_eintr(void) {
+	return EINTR;
+}
+
 int jing_linux_epoll_in(void) {
 	return EPOLLIN;
 }

@@ -32,4 +32,7 @@ public @interface FFM {
     // more operating systems may be added as the jing project grows.
     // this value must stay strictly consistent with the Os enum values.
     Os[] supportedOS() default {Os.WINDOWS, Os.LINUX, Os.MACOS};
+
+    // function to run on load, must return 0 on success, non-zero on failure
+    String onLoad() default "";
 }

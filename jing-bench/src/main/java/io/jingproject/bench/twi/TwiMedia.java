@@ -18,7 +18,7 @@ public record TwiMedia(
         @MarshallAttr(mappedName = "url") @JsonProperty("url") @Json.Property("url") String url,
         @MarshallAttr(mappedName = "display_url") @JsonProperty("display_url") @Json.Property("display_url") String displayUrl,
         @MarshallAttr(mappedName = "expanded_url") @JsonProperty("expanded_url") @Json.Property("expanded_url") String expandedUrl,
-        @MarshallAttr(mappedName = "type") @JsonProperty("type") @Json.Property("type") String type,
+        @MarshallAttr(mappedName = "domain") @JsonProperty("domain") @Json.Property("domain") String type,
         @MarshallAttr(mappedName = "sizes") @JsonProperty("sizes") @Json.Property("sizes") TwiSizes sizes,
         @MarshallAttr(mappedName = "source_status_id") @JsonProperty("source_status_id") @Json.Property("source_status_id") Long sourceStatusId,
         @MarshallAttr(mappedName = "source_status_id_str") @JsonProperty("source_status_id_str") @Json.Property("source_status_id_str") String sourceStatusIdStr

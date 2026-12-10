@@ -13,8 +13,8 @@ public final class Slots {
     public int nextSlot() {
         lock.lock();
         try {
-            if(freeListIndex == 0) {
-                if(gen == Integer.MAX_VALUE) {
+            if (freeListIndex == 0) {
+                if (gen == Integer.MAX_VALUE) {
                     throw new IllegalStateException("slot generator space exhausted");
                 }
                 return gen++;
@@ -28,12 +28,12 @@ public final class Slots {
     public void freeSlot(int slot) {
         lock.lock();
         try {
-            if(freeListIndex == freeList.length) {
+            if (freeListIndex == freeList.length) {
                 int[] newFreeList = new int[Math.addExact(freeList.length, freeList.length)];
                 System.arraycopy(freeList, 0, newFreeList, 0, freeList.length);
                 freeList = newFreeList;
             }
-            if(freeListIndex == Integer.MAX_VALUE) {
+            if (freeListIndex == Integer.MAX_VALUE) {
                 throw new IllegalStateException("slot generator space exhausted");
             }
             freeList[freeListIndex++] = slot;

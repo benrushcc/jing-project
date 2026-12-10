@@ -1,21 +1,29 @@
 package io.jingproject.net;
 
-import io.jingproject.bindings.LinuxBindings;
+import io.jingproject.bindings.PosixBindings;
+import io.jingproject.bindings.alloc.Allocator;
+import io.jingproject.common.anno.Fragile;
 import io.jingproject.ffm.ForeignException;
 import io.jingproject.ffm.Libs;
+import io.jingproject.ffm.NativeSegmentAccess;
 
 import java.util.Objects;
 
-public sealed interface Sub permits Sub.SocketSub, Sub.EfdSub {
+@Fragile
+public sealed interface Sub extends AutoCloseable permits Sub.SocketSub, Sub.EfdSub {
 
     int socket();
 
     int read();
 
     final class SocketSub implements Sub {
+        private final Allocator allocator;
+        private final long buf;
         private final int socket;
 
         SocketSub(int socket) {
+            this.allocator = Allocator.newAllocator();
+            this.buf = allocator.alloc(Integer.BYTES);
             this.socket = socket;
         }
 
@@ -26,22 +34,29 @@ public sealed interface Sub permits Sub.SocketSub, Sub.EfdSub {
 
         @Override
         public int read() {
-            int r = NetBindings.IMPL.readInt(socket);
-            if(r < 0) {
-                int err = -r;
-                throw new ForeignException("failed to read int from socket", err);
+            int r = NetOps.recv(socket, buf, Integer.BYTES);
+            if (r != Integer.BYTES) {
+                throw new ForeignException("failed to read int from socket");
             }
-            return r;
+            return NativeSegmentAccess.getInt(buf, 0L);
+        }
+
+        @Override
+        public void close() {
+            allocator.close();
         }
     }
 
     final class EfdSub implements Sub {
-        private static final LinuxBindings LINUX_BINDINGS =
-                Objects.requireNonNull(Libs.impl(LinuxBindings.class), "cannot initialize linux system bindings");
-
+        private static final PosixBindings POSIX_BINDINGS =
+                Objects.requireNonNull(Libs.impl(PosixBindings.class), "cannot initialize posix system bindings");
+        private final Allocator allocator;
+        private final long buf;
         private final int efd;
 
         EfdSub(int efd) {
+            this.allocator = Allocator.newAllocator();
+            this.buf = allocator.alloc(Long.BYTES);
             this.efd = efd;
         }
 
@@ -52,12 +67,16 @@ public sealed interface Sub permits Sub.SocketSub, Sub.EfdSub {
 
         @Override
         public int read() {
-            int r = LINUX_BINDINGS.readEfd(efd);
-            if(r < 0) {
-                int err = -r;
-                throw new ForeignException("failed to read from eventfd", err);
+            int r = POSIX_BINDINGS.read(efd, buf, Long.BYTES);
+            if (r != Long.BYTES) {
+                throw new ForeignException("failed to read uint64_t from eventfd");
             }
-            return r;
+            return Math.toIntExact(NativeSegmentAccess.getLong(buf, 0L));
+        }
+
+        @Override
+        public void close() {
+            allocator.close();
         }
     }
 }

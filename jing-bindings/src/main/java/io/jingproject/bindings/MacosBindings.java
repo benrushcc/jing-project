@@ -6,6 +6,9 @@ import io.jingproject.ffm.FFM;
 
 @FFM(libraryName = "jing_bindings", supportedOS = Os.MACOS)
 public interface MacosBindings {
+    @Downcall(methodName = "jing_macos_eintr", critical = true)
+    int eintr();
+
     @Downcall(methodName = "jing_macos_evfilt_read",critical = true)
     int evfiltRead();
 

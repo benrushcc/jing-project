@@ -51,7 +51,7 @@ public class AllocatorBench extends AbstractBench {
     @Benchmark
     @OperationsPerInvocation(OPERATIONS)
     @Fork(value = FORK_COUNT, jvmArgsAppend = {
-            "-Djing.bindings.alloc.type=rpmalloc"
+            "-Djing.bindings.alloc.domain=rpmalloc"
     })
     public void rpAlloc(Blackhole blackhole) {
         for (int r = 0; r < ROUNDS; r++) {

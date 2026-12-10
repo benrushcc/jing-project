@@ -7,9 +7,10 @@ import io.jingproject.common.anno.Fragile;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandles;
 import java.nio.ByteOrder;
+import java.nio.charset.Charset;
 import java.util.function.Consumer;
 
-// utility class for accessing native memory segment and VM native functions.
+// utility class for accessing native memory segment and VM native methods.
 // jing-common already provides SegmentAccess for reading and writing
 // MemorySegment. NativeSegmentAccess targets off-heap memory specifically,
 // accessing it directly through pointer offsets. Compared with SegmentAccess,
@@ -251,6 +252,33 @@ public final class NativeSegmentAccess {
             case BIG_ENDIAN -> ZERO.set(SegmentAccess.ADDRESS_UNALIGNED_BE, address, value);
             case LITTLE_ENDIAN -> ZERO.set(SegmentAccess.ADDRESS_UNALIGNED_LE, address, value);
         }
+    }
+
+    public static String getStr(long addr, long maxLen, Charset charset) {
+        MemorySegment seg = ZERO.asSlice(addr, maxLen);
+        return seg.getString(0L, charset);
+    }
+
+    public static void setStr(long addr, long maxLen, String str, Charset charset) {
+        MemorySegment seg = ZERO.asSlice(addr, maxLen);
+        seg.setString(0L, str, charset);
+    }
+
+    public static void fill(long addr, long len, byte b) {
+        MemorySegment seg = ZERO.asSlice(addr, len);
+        seg.fill(b);
+    }
+
+    public static void copy(long addr, long addr2, long len) {
+        MemorySegment.copy(ZERO, addr, ZERO, addr2, len);
+    }
+
+    public static void copy(long addr, byte[] bytes, int offset, int length) {
+        MemorySegment.copy(ZERO, ValueLayout.JAVA_BYTE, addr, bytes, 0, length);
+    }
+
+    public static void copy(byte[] bytes, int offset, int length, long addr) {
+        MemorySegment.copy(bytes, 0, ZERO, ValueLayout.JAVA_BYTE, addr, length);
     }
 
     public static MemoryLayout rLayout() {

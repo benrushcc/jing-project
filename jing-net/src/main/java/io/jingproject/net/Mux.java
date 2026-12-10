@@ -4,6 +4,8 @@ import io.jingproject.bindings.LinuxBindings;
 import io.jingproject.bindings.MacosBindings;
 import io.jingproject.bindings.PosixBindings;
 import io.jingproject.bindings.WinBindings;
+import io.jingproject.bindings.alloc.Allocator;
+import io.jingproject.common.ConfigurationFactory;
 import io.jingproject.common.Os;
 import io.jingproject.common.anno.Fragile;
 import io.jingproject.ffm.ForeignException;
@@ -15,28 +17,37 @@ import java.lang.foreign.ValueLayout;
 import java.util.Objects;
 
 @Fragile
-public interface Multiplexer extends AutoCloseable {
+public interface Mux extends AutoCloseable {
+    int MAX_EVENTS = maxEvents();
     int READABLE = 0x0001;
     int WRITABLE = 0x0002;
 
-    long size();
+    private static int maxEvents() {
+        int r = ConfigurationFactory.confAsInt("jing.net.poller.maxevents", 1024);
+        if(r < 0 || r > 4096) {
+            throw new ExceptionInInitializerError("max events out of range : " + r);
+        }
+        return r;
+    }
+
+    static Mux newInstance() {
+        return switch (Os.current()) {
+            case WINDOWS -> new WepollMux();
+            case LINUX -> new EpollMux();
+            case MACOS -> new KqueueMux();
+        };
+    }
 
     void ctl(int socket, int from, int to, int data);
 
-    int poll(long events, int maxEvents, int timeout, MultiplexerEvent[] multiplexerEvents);
+    int poll(int timeout);
+
+    MuxEvent event(int index);
 
     @Override
     void close();
 
-    static Multiplexer newInstance() {
-        return switch (Os.current()) {
-            case WINDOWS -> new WepollMultiplexer();
-            case LINUX -> new EpollMultiplexer();
-            case MACOS -> new KqueueMultiplexer();
-        };
-    }
-
-    final class WepollMultiplexer implements Multiplexer {
+    final class WepollMux implements Mux {
         private static final WinBindings WIN_BINDINGS = Objects.requireNonNull(Libs.impl(WinBindings.class), "cannot initialize windows system bindings");
         private static final MemoryLayout WEPOLL_DATA_LAYOUT = MemoryLayout.unionLayout(
                 ValueLayout.ADDRESS.withName("ptr"),
@@ -51,7 +62,6 @@ public interface Multiplexer extends AutoCloseable {
                 MemoryLayout.paddingLayout(4),
                 WEPOLL_DATA_LAYOUT.withName("data")
         );
-        private static final long SIZE = WEPOLL_EVENT_LAYOUT.byteSize();
         private static final long WEPOLL_EVENTS_OFFSET = WEPOLL_EVENT_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("events"));
         private static final long WEPOLL_DATA_OFFSET = WEPOLL_EVENT_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("data"));
         private static final long WEPOLL_FD_OFFSET = WEPOLL_DATA_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("fd"));
@@ -75,27 +85,26 @@ public interface Multiplexer extends AutoCloseable {
             WEPOLL_ERR = WIN_BINDINGS.wepollErr();
         }
 
+        private final Allocator allocator;
+        private final long events;
         private final long handle;
 
-        WepollMultiplexer() {
+        WepollMux() {
             long hd = WIN_BINDINGS.wepollCreate();
             if (NativeSegmentAccess.isErrPtr(hd)) {
                 int err = NativeSegmentAccess.errCode(hd);
-                throw new ForeignException("failed to create wepoll multiplexer", err);
+                throw new ForeignException("failed to create wepoll mux", err);
             }
+            this.allocator = Allocator.newAllocator();
+            this.events = allocator.alloc(Math.multiplyExact(MAX_EVENTS, WEPOLL_EVENT_LAYOUT.byteSize()));
             this.handle = hd;
         }
 
-        @Override
-        public long size() {
-            return SIZE;
-        }
-
         private static int op(int from, int to) {
-            if(to == 0) {
+            if (to == 0) {
                 return WEPOLL_DEL;
             }
-            if(from == 0) {
+            if (from == 0) {
                 return WEPOLL_ADD;
             }
             return WEPOLL_MOD;
@@ -103,10 +112,10 @@ public interface Multiplexer extends AutoCloseable {
 
         private static int mask(int to) {
             int r = 0;
-            if((to & READABLE) != 0) {
+            if ((to & READABLE) != 0) {
                 r |= WEPOLL_IN;
             }
-            if((to & WRITABLE) != 0) {
+            if ((to & WRITABLE) != 0) {
                 r |= WEPOLL_OUT;
             }
             return r;
@@ -119,52 +128,42 @@ public interface Multiplexer extends AutoCloseable {
             int r = WIN_BINDINGS.wepollCtl(handle, socket, op, mask, data);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to ctl wepoll multiplexer", err);
+                throw new ForeignException("failed to ctl wepoll mux", err);
             }
         }
 
         @Override
-        public int poll(long events, int maxEvents, int timeout, MultiplexerEvent[] multiplexerEvents) {
-            int r = WIN_BINDINGS.wepollWait(handle, events, maxEvents, timeout);
-            if(r < 0) {
+        public int poll(int timeout) {
+            int r = WIN_BINDINGS.wepollWait(handle, events, MAX_EVENTS, timeout);
+            if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to poll wepoll multiplexer", err);
-            }
-            int wmask = WEPOLL_OUT;
-            int rmask = WEPOLL_IN | WEPOLL_RDHUP | WEPOLL_HUP | WEPOLL_ERR;
-            for(int i = 0; i < r; i++) {
-                boolean writable = false;
-                boolean readable = false;
-                long base = i * SIZE;
-                int event = NativeSegmentAccess.getInt(events, base + WEPOLL_EVENTS_OFFSET);
-                int data = NativeSegmentAccess.getInt(events, base + WEPOLL_DATA_OFFSET + WEPOLL_FD_OFFSET);
-                if((event & wmask) != 0) {
-                    writable = true;
-                    event &= ~wmask;
-                }
-                if((event & rmask) != 0) {
-                    readable = true;
-                    event &= ~rmask;
-                }
-                if(event != 0) {
-                    throw new ForeignException("unexpected wepoll event mask : " + event);
-                }
-                multiplexerEvents[i] = new MultiplexerEvent(readable, writable, data);
+                throw new ForeignException("failed to poll wepoll mux", err);
             }
             return r;
         }
 
         @Override
+        public MuxEvent event(int index) {
+            long base = index * WEPOLL_EVENT_LAYOUT.byteSize();
+            int event = NativeSegmentAccess.getInt(events, base + WEPOLL_EVENTS_OFFSET);
+            boolean readable = (event & (WEPOLL_IN | WEPOLL_RDHUP | WEPOLL_HUP | WEPOLL_ERR)) != 0;
+            boolean writable = (event & WEPOLL_OUT) != 0;
+            int data = NativeSegmentAccess.getInt(events, base + WEPOLL_DATA_OFFSET + WEPOLL_FD_OFFSET);
+            return new MuxEvent(readable, writable, data);
+        }
+
+        @Override
         public void close() {
+            allocator.close();
             int r = WIN_BINDINGS.wepollClose(handle);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to close wepoll multiplexer", err);
+                throw new ForeignException("failed to close wepoll mux", err);
             }
         }
     }
 
-    final class EpollMultiplexer implements Multiplexer {
+    final class EpollMux implements Mux {
         private static final LinuxBindings LINUX_BINDINGS =
                 Objects.requireNonNull(Libs.impl(LinuxBindings.class), "cannot initialize linux system bindings");
         private static final PosixBindings POSIX_BINDINGS =
@@ -179,10 +178,10 @@ public interface Multiplexer extends AutoCloseable {
                 ValueLayout.JAVA_INT_UNALIGNED.withName("events"),
                 EPOLL_DATA_LAYOUT.withName("data")
         );
-        private static final long SIZE = EPOLL_EVENT_LAYOUT.byteSize();
         private static final long EPOLL_EVENTS_OFFSET = EPOLL_EVENT_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("events"));
         private static final long EPOLL_DATA_OFFSET = EPOLL_EVENT_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("data"));
         private static final long EPOLL_FD_OFFSET = EPOLL_DATA_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("fd"));
+        private static final int EINTR;
         private static final int EPOLL_ADD;
         private static final int EPOLL_MOD;
         private static final int EPOLL_DEL;
@@ -192,9 +191,8 @@ public interface Multiplexer extends AutoCloseable {
         private static final int EPOLL_HUP;
         private static final int EPOLL_ERR;
 
-        private final int epfd;
-
         static {
+            EINTR = LINUX_BINDINGS.eintr();
             EPOLL_ADD = LINUX_BINDINGS.epollAdd();
             EPOLL_MOD = LINUX_BINDINGS.epollMod();
             EPOLL_DEL = LINUX_BINDINGS.epollDel();
@@ -205,25 +203,26 @@ public interface Multiplexer extends AutoCloseable {
             EPOLL_ERR = LINUX_BINDINGS.epollErr();
         }
 
-        EpollMultiplexer() {
+        private final Allocator allocator;
+        private final long events;
+        private final int epfd;
+
+        EpollMux() {
             int fd = LINUX_BINDINGS.epollCreate();
             if (fd < 0) {
                 int err = -fd;
-                throw new ForeignException("failed to create epoll multiplexer", err);
+                throw new ForeignException("failed to create epoll mux", err);
             }
+            this.allocator = Allocator.newAllocator();
+            this.events = allocator.alloc(Math.multiplyExact(MAX_EVENTS, EPOLL_EVENT_LAYOUT.byteSize()));
             this.epfd = fd;
         }
 
-        @Override
-        public long size() {
-            return SIZE;
-        }
-
         private static int op(int from, int to) {
-            if(to == 0) {
+            if (to == 0) {
                 return EPOLL_DEL;
             }
-            if(from == 0) {
+            if (from == 0) {
                 return EPOLL_ADD;
             }
             return EPOLL_MOD;
@@ -231,10 +230,10 @@ public interface Multiplexer extends AutoCloseable {
 
         private static int mask(int to) {
             int r = 0;
-            if((to & READABLE) != 0) {
+            if ((to & READABLE) != 0) {
                 r |= EPOLL_IN;
             }
-            if((to & WRITABLE) != 0) {
+            if ((to & WRITABLE) != 0) {
                 r |= EPOLL_OUT;
             }
             return r;
@@ -247,52 +246,45 @@ public interface Multiplexer extends AutoCloseable {
             int r = LINUX_BINDINGS.epollCtl(epfd, socket, op, mask, data);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to ctl epoll multiplexer", err);
+                throw new ForeignException("failed to ctl epoll mux", err);
             }
         }
 
         @Override
-        public int poll(long events, int maxEvents, int timeout, MultiplexerEvent[] multiplexerEvents) {
-            int r = LINUX_BINDINGS.epollWait(epfd, events, maxEvents, timeout);
-            if(r < 0) {
+        public int poll(int timeout) {
+            int r = LINUX_BINDINGS.epollWait(epfd, events, MAX_EVENTS, timeout);
+            if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to poll epoll multiplexer", err);
-            }
-            int wmask = EPOLL_OUT;
-            int rmask = EPOLL_IN | EPOLL_RDHUP | EPOLL_HUP | EPOLL_ERR;
-            for(int i = 0; i < r; i++) {
-                boolean writable = false;
-                boolean readable = false;
-                long base = i * SIZE;
-                int event = NativeSegmentAccess.getInt(events, base + EPOLL_EVENTS_OFFSET);
-                int data = NativeSegmentAccess.getInt(events, base + EPOLL_DATA_OFFSET + EPOLL_FD_OFFSET);
-                if((event & wmask) != 0) {
-                    writable = true;
-                    event &= ~wmask;
+                if(err == EINTR) {
+                    return 0;
                 }
-                if((event & rmask) != 0) {
-                    readable = true;
-                    event &= ~rmask;
-                }
-                if(event != 0) {
-                    throw new ForeignException("unexpected epoll event mask : " + event);
-                }
-                multiplexerEvents[i] = new MultiplexerEvent(readable, writable, data);
+                throw new ForeignException("failed to poll epoll mux", err);
             }
             return r;
         }
 
         @Override
+        public MuxEvent event(int index) {
+            long base = index * EPOLL_EVENT_LAYOUT.byteSize();
+            int event = NativeSegmentAccess.getInt(events, base + EPOLL_EVENTS_OFFSET);
+            boolean readable = (event & (EPOLL_IN | EPOLL_RDHUP | EPOLL_HUP | EPOLL_ERR)) != 0;
+            boolean writable = (event & EPOLL_OUT) != 0;
+            int data = NativeSegmentAccess.getInt(events, base + EPOLL_DATA_OFFSET + EPOLL_FD_OFFSET);
+            return new MuxEvent(readable, writable, data);
+        }
+
+        @Override
         public void close() {
+            allocator.close();
             int r = POSIX_BINDINGS.posixClose(epfd);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to close epoll multiplexer", err);
+                throw new ForeignException("failed to close epoll mux", err);
             }
         }
     }
 
-    final class KqueueMultiplexer implements Multiplexer {
+    final class KqueueMux implements Mux {
         private static final MacosBindings MACOS_BINDINGS = Objects.requireNonNull(Libs.impl(MacosBindings.class), "cannot initialize macos system bindings");
         private static final PosixBindings POSIX_BINDINGS = Objects.requireNonNull(Libs.impl(PosixBindings.class), "cannot initialize posix system bindings");
         private static final MemoryLayout KEVENT_LAYOUT = MemoryLayout.structLayout(
@@ -303,31 +295,31 @@ public interface Multiplexer extends AutoCloseable {
                 ValueLayout.JAVA_LONG_UNALIGNED.withName("data"),
                 ValueLayout.ADDRESS_UNALIGNED.withName("udata")
         ).withByteAlignment(4L);
-        private static final long SIZE = KEVENT_LAYOUT.byteSize();
         private static final long FILTER_OFFSET = KEVENT_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("filter"));
         private static final long UDATA_OFFSET = KEVENT_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("udata"));
+        private static final int EINTR;
         private static final int EVFILT_READ;
         private static final int EVFILT_WRITE;
 
         static {
+            EINTR = MACOS_BINDINGS.eintr();
             EVFILT_READ = MACOS_BINDINGS.evfiltRead();
             EVFILT_WRITE = MACOS_BINDINGS.evfiltWrite();
         }
 
+        private final Allocator allocator;
+        private final long events;
         private final int kqfd;
 
-        KqueueMultiplexer() {
+        KqueueMux() {
             int fd = MACOS_BINDINGS.kqueue();
             if (fd < 0) {
                 int err = -fd;
-                throw new ForeignException("failed to create kqueue multiplexer", err);
+                throw new ForeignException("failed to create kqueue mux", err);
             }
-            kqfd = fd;
-        }
-
-        @Override
-        public long size() {
-            return SIZE;
+            this.allocator = Allocator.newAllocator();
+            this.events = allocator.alloc(Math.multiplyExact(MAX_EVENTS, KEVENT_LAYOUT.byteSize()));
+            this.kqfd = fd;
         }
 
         @Override
@@ -337,39 +329,49 @@ public interface Multiplexer extends AutoCloseable {
             int r = MACOS_BINDINGS.keventCtl(kqfd, socket, mr, mw, data);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to ctl kqueue multiplexer", err);
+                throw new ForeignException("failed to ctl kqueue mux", err);
             }
         }
 
         @Override
-        public int poll(long events, int maxEvents, int timeout, MultiplexerEvent[] multiplexerEvents) {
-            int r = MACOS_BINDINGS.keventWait(kqfd, events, maxEvents, timeout);
+        public int poll(int timeout) {
+            int r = MACOS_BINDINGS.keventWait(kqfd, events, MAX_EVENTS, timeout);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to poll kqueue multiplexer", err);
-            }
-            for(int i = 0; i < r; i++) {
-                long base = i * SIZE;
-                short filter = NativeSegmentAccess.getShort(events, base + FILTER_OFFSET);
-                int data = (int) NativeSegmentAccess.getLong(events, base + UDATA_OFFSET);
-                if(filter == EVFILT_WRITE) {
-                    multiplexerEvents[i] = new MultiplexerEvent(false, true, data);
-                } else if(filter == EVFILT_READ) {
-                    multiplexerEvents[i] = new MultiplexerEvent(true, false, data);
-                } else {
-                    throw new ForeignException("unexpected kqueue filter : " + filter);
+                if(err == EINTR) {
+                    return 0;
                 }
+                throw new ForeignException("failed to poll kqueue mux", err);
             }
             return r;
         }
 
         @Override
+        public MuxEvent event(int index) {
+            long base = index * KEVENT_LAYOUT.byteSize();
+            short filter = NativeSegmentAccess.getShort(events, base + FILTER_OFFSET);
+            int data = (int) NativeSegmentAccess.getLong(events, base + UDATA_OFFSET);
+            boolean readable = filter == EVFILT_READ;
+            boolean writable = filter == EVFILT_WRITE;
+            return new MuxEvent(readable, writable, data);
+        }
+
+        @Override
         public void close() {
+            allocator.close();
             int r = POSIX_BINDINGS.posixClose(kqfd);
             if (r < 0) {
                 int err = -r;
-                throw new ForeignException("failed to close kqueue multiplexer", err);
+                throw new ForeignException("failed to close kqueue mux", err);
             }
         }
+    }
+
+    value record MuxEvent(
+            boolean readable,
+            boolean writable,
+            int data
+    ) {
+
     }
 }

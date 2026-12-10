@@ -1,39 +1,52 @@
 package io.jingproject.net;
 
-import java.lang.foreign.MemorySegment;
+import io.jingproject.common.anno.Fragile;
+import io.jingproject.ffm.NativeSegmentAccess;
+
+import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 
+@Fragile
 public record Loc(
-        int ipType,
-        MemorySegment ipAddress,
+        int domain,
+        String ip,
         int port
 ) {
-    // safe over-allocation for any IPv4/IPv6 address structure on any platform.
-    public static final long ADDR_LEN = 128;
-    public static final int IPV4 = 0;
-    public static final int IPV6 = 1;
+    // corresponding to sizeof(jing_addr), safe over-allocation for any IPv4/IPv6 ip structure on any platform.
+    private static final long IP_LEN = 120L;
+    public static final MemoryLayout ADDR_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("domain"),
+            ValueLayout.JAVA_INT.withName("port"),
+            MemoryLayout.sequenceLayout(IP_LEN, ValueLayout.JAVA_BYTE).withName("ip")
+    );
+    public static final long ADDR_LEN = ADDR_LAYOUT.byteSize();
 
     private static final int MIN_PORT = 0;
     private static final int MAX_PORT = 65535;
 
-    public Loc(int ipType, String ipAddressStr, int port) {
-        this(ipType, MemorySegment.ofArray(ipAddressStr.getBytes(StandardCharsets.US_ASCII)), port);
-    }
-
     public Loc {
-        if(ipType != IPV4 && ipType != IPV6) {
-            throw new NetException("unsupported ip type : " + ipType + ", expected IPV4(" + IPV4 + ") or IPV6(" + IPV6 + ")");
+        if (domain != NetOps.afInetCode() && domain != NetOps.afInet6Code()) {
+            throw new NetException("illegal domain : " + domain);
         }
-        if (ipAddress != null) {
-            if (ipAddress.byteSize() >= ADDR_LEN - 1L) {
-                throw new NetException("ip address size overflow");
-            }
-            if (ipAddress.isNative()) {
-                throw new NetException("ip address must be heap-backed (e.g. created via MemorySegment.ofArray), " + "but a native segment was provided");
-            }
+        if (ip == null) {
+            throw new NetException("ip cannot be null");
         }
         if (port < MIN_PORT || port > MAX_PORT) {
-            throw new NetException("illegal port: " + port + ", expected range [" + MIN_PORT + ", " + MAX_PORT + "]");
+            throw new NetException("illegal port : " + port);
         }
+    }
+
+    public static Loc from(long addr) {
+        int domain = NativeSegmentAccess.getInt(addr, 0L);
+        int port = NativeSegmentAccess.getInt(addr, 4L);
+        String ip = NativeSegmentAccess.getStr(addr + 8L, IP_LEN, StandardCharsets.US_ASCII);
+        return new Loc(domain, ip, port);
+    }
+
+    public void into(long addr) {
+        NativeSegmentAccess.setInt(addr, 0L, domain);
+        NativeSegmentAccess.setInt(addr, 4L, port);
+        NativeSegmentAccess.setStr(addr + 8L, IP_LEN, ip, StandardCharsets.US_ASCII);
     }
 }

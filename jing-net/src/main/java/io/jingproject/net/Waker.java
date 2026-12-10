@@ -2,13 +2,18 @@ package io.jingproject.net;
 
 import io.jingproject.bindings.LinuxBindings;
 import io.jingproject.bindings.PosixBindings;
+import io.jingproject.bindings.alloc.Allocator;
 import io.jingproject.common.anno.Fragile;
 import io.jingproject.ffm.ForeignException;
 import io.jingproject.ffm.Libs;
+import io.jingproject.ffm.NativeSegmentAccess;
 
 import java.io.IOException;
 import java.lang.foreign.Arena;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -29,8 +34,6 @@ public sealed interface Waker extends AutoCloseable permits Waker.UdsWaker, Wake
         private static final String PREFIX = "jing_waker";
         private static final String SUFFIX = ".sock";
         private static final String TMP_DIR = System.getProperty("java.io.tmpdir");
-        private static final int AF_UNIX = NetBindings.IMPL.afUnixCode();
-        private static final int SOCK_STREAM = NetBindings.IMPL.sockStreamCode();
         private final int pubSocket;
         private final int subSocket;
 
@@ -40,51 +43,56 @@ public sealed interface Waker extends AutoCloseable permits Waker.UdsWaker, Wake
             if (Files.exists(udsPath, LinkOption.NOFOLLOW_LINKS)) {
                 throw new ForeignException("file already exists : " + udsPath);
             }
-            int server = NetBindings.IMPL.socket(AF_UNIX, SOCK_STREAM, 0);
-            if(server < 0) {
+            int afUnixCode = NetOps.afUnixCode();
+            int sockStreamCode = NetOps.sockStreamCode();
+            int server = NetOps.socket(afUnixCode, sockStreamCode, 0);
+            if (server < 0) {
                 int err = -server;
                 throw new ForeignException("failed to create uds server socket", err);
             }
-            int ps = NetBindings.IMPL.socket(AF_UNIX, SOCK_STREAM, 0);
-            if(ps < 0) {
+            int ps = NetOps.socket(afUnixCode, sockStreamCode, 0);
+            if (ps < 0) {
                 int err = -ps;
                 throw new ForeignException("failed to create uds server socket", err);
             }
-            try(Arena arena = Arena.ofConfined()) {
-                MemorySegment seg = arena.allocateFrom(udsPath.toString());
-                int br = NetBindings.IMPL.udsBind(server, seg.address(), seg.byteSize());
-                if(br < 0) {
+            try (Allocator allocator = Allocator.newAllocator()) {
+                int len = NetOps.udsLen();
+                long addr = allocator.alloc(len);
+                NativeSegmentAccess.fill(addr, len, (byte) '\0');
+                NativeSegmentAccess.setStr(addr, len, udsPath.toString(), StandardCharsets.US_ASCII);
+                int br = NetOps.udsBind(server, addr);
+                if (br < 0) {
                     int err = -br;
                     throw new ForeignException("failed to bind uds server socket", err);
                 }
-                int lr = NetBindings.IMPL.listen(server, 1);
-                if(lr < 0) {
+                int lr = NetOps.listen(server, 1);
+                if (lr < 0) {
                     int err = -lr;
                     throw new ForeignException("failed to listen uds server socket", err);
                 }
-                int cr = NetBindings.IMPL.udsConnect(ps, seg.address(), seg.byteSize());
-                if(cr < 0) {
+                int cr = NetOps.udsConnect(ps, addr);
+                if (cr < 0) {
                     int err = -cr;
                     throw new ForeignException("failed to connect uds server socket", err);
                 }
             }
-            int ss = NetBindings.IMPL.udsAccept(server);
-            if(ss < 0) {
+            int ss = NetOps.udsAccept(server);
+            if (ss < 0) {
                 int err = -ss;
                 throw new ForeignException("failed to accept uds server socket", err);
             }
-            int pr = NetBindings.IMPL.setNonBlocking(ps);
-            if(pr < 0) {
+            int pr = NetOps.setNonBlocking(ps);
+            if (pr < 0) {
                 int err = -pr;
                 throw new ForeignException("failed to set uds pub socket as non-blocking", err);
             }
-            int sr = NetBindings.IMPL.setNonBlocking(ss);
-            if(sr < 0) {
+            int sr = NetOps.setNonBlocking(ss);
+            if (sr < 0) {
                 int err = -sr;
                 throw new ForeignException("failed to set uds sub socket as non-blocking", err);
             }
-            int cr = NetBindings.IMPL.closeSocket(server);
-            if(cr < 0) {
+            int cr = NetOps.closeSocket(server);
+            if (cr < 0) {
                 int err = -cr;
                 throw new ForeignException("failed to close uds server socket", err);
             }
@@ -109,13 +117,13 @@ public sealed interface Waker extends AutoCloseable permits Waker.UdsWaker, Wake
 
         @Override
         public void close() {
-            int pr = NetBindings.IMPL.closeSocket(pubSocket);
-            if(pr < 0) {
+            int pr = NetOps.closeSocket(pubSocket);
+            if (pr < 0) {
                 int err = -pr;
                 throw new ForeignException("failed to close uds pub socket, err : " + err);
             }
-            int sr = NetBindings.IMPL.closeSocket(subSocket);
-            if(sr < 0) {
+            int sr = NetOps.closeSocket(subSocket);
+            if (sr < 0) {
                 int err = -sr;
                 throw new ForeignException("failed to close uds sub socket, err : " + err);
             }
@@ -132,9 +140,9 @@ public sealed interface Waker extends AutoCloseable permits Waker.UdsWaker, Wake
 
         private final int efd;
 
-        EfdWaker() {
+        public EfdWaker() {
             int fd = LINUX_BINDINGS.eventfd(EFD_CLOEXEC | EFD_NONBLOCK);
-            if(fd < 0) {
+            if (fd < 0) {
                 int err = -fd;
                 throw new ForeignException("failed to create eventfd, err : " + err);
             }
@@ -164,31 +172,41 @@ public sealed interface Waker extends AutoCloseable permits Waker.UdsWaker, Wake
     final class SpairWaker implements Waker {
         private static final PosixBindings POSIX_BINDINGS =
                 Objects.requireNonNull(Libs.impl(PosixBindings.class), "cannot initialize posix system bindings");
-        private static final int AF_UNIX = NetBindings.IMPL.afUnixCode();
-        private static final int SOCK_STREAM = NetBindings.IMPL.sockStreamCode();
+        private static final MemoryLayout PAIR_LAYOUT = MemoryLayout.structLayout(
+                ValueLayout.JAVA_INT.withName("fd0"),
+                ValueLayout.JAVA_INT.withName("fd1")
+        );
+        private static final long FD0_OFFSET = PAIR_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("fd0"));
+        private static final long FD1_OFFSET = PAIR_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("fd1"));
+        private static final int AF_UNIX = NetOps.afUnixCode();
+        private static final int SOCK_STREAM = NetOps.sockStreamCode();
         private final int pubSocket;
         private final int subSocket;
 
         public SpairWaker() {
-            long socketpair = POSIX_BINDINGS.socketpair(AF_UNIX, SOCK_STREAM);
-            int f0 = (int) (socketpair >>> Integer.SIZE);
-            int f1 = (int) socketpair;
-            if(f0 < 0) {
-                int err = -f0;
-                throw new ForeignException("failed to create spair, err : " + err);
+            int fd0, fd1;
+            try (Allocator allocator = Allocator.newAllocator()) {
+                long p = allocator.alloc(PAIR_LAYOUT.byteSize());
+                int r = POSIX_BINDINGS.socketpair(AF_UNIX, SOCK_STREAM, p);
+                if (r < 0) {
+                    int err = -r;
+                    throw new ForeignException("failed to create spair, err : " + err);
+                }
+                fd0 = NativeSegmentAccess.getInt(p, FD0_OFFSET);
+                fd1 = NativeSegmentAccess.getInt(p, FD1_OFFSET);
             }
-            int r0 = NetBindings.IMPL.setNonBlocking(f0);
-            if(r0 < 0) {
+            int r0 = NetOps.setNonBlocking(fd0);
+            if (r0 < 0) {
                 int err = -r0;
                 throw new ForeignException("failed to set spair pub socket as non-blocking, err : " + err);
             }
-            int r1 = NetBindings.IMPL.setNonBlocking(f1);
-            if(r1 < 0) {
+            int r1 = NetOps.setNonBlocking(fd1);
+            if (r1 < 0) {
                 int err = -r1;
                 throw new ForeignException("failed to set spair sub socket as non-blocking, err : " + err);
             }
-            pubSocket = f0;
-            subSocket = f1;
+            pubSocket = fd0;
+            subSocket = fd1;
         }
 
         @Override
@@ -203,13 +221,13 @@ public sealed interface Waker extends AutoCloseable permits Waker.UdsWaker, Wake
 
         @Override
         public void close() {
-            int pr = NetBindings.IMPL.closeSocket(pubSocket);
-            if(pr < 0) {
+            int pr = NetOps.closeSocket(pubSocket);
+            if (pr < 0) {
                 int err = -pr;
                 throw new ForeignException("failed to close spair pub socket, err : " + err);
             }
-            int sr = NetBindings.IMPL.closeSocket(subSocket);
-            if(sr < 0) {
+            int sr = NetOps.closeSocket(subSocket);
+            if (sr < 0) {
                 int err = -sr;
                 throw new ForeignException("failed to close spair sub socket, err : " + err);
             }

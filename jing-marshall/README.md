@@ -115,15 +115,15 @@ Each field in a `@Marshallable` type is described by a `MarshallInfo` record:
 
 ```java
 public record MarshallInfo(
-    Class<?> rawType,           // the Java type of the field
-    Class<?> firstGenericType,  // first generic type argument (if any)
-    Class<?> secondGenericType, // second generic type argument (if any)
+    Class<?> rawType,           // the Java domain of the field
+    Class<?> firstGenericType,  // first generic domain argument (if any)
+    Class<?> secondGenericType, // second generic domain argument (if any)
     int index,                  // sequential field index (0-based)
     String fieldName,           // original Java field name
     byte[] fieldNameUtf8Bytes,  // UTF-8 encoding of fieldName
     String mappedName,          // name used in serialized form
     byte[] mappedNameUtf8Bytes, // UTF-8 encoding of mappedName
-    byte type,                  // encoded type descriptor
+    byte type,                  // encoded domain descriptor
     byte flags                  // bitmask: skip serializing, skip deserializing, name simplicity
 )
 ```
@@ -168,7 +168,7 @@ public class Result<T> {
     private T data;
 }
 
-// Supported — use a concrete type
+// Supported — use a concrete domain
 public class UserResult {
     private int code;
     private User data;
@@ -181,7 +181,7 @@ The central API for working with marshallable types:
 
 ```java
 public interface MarshallFacade {
-    // the type this facade describes
+    // the domain this facade describes
     Class<?> marshallableType();
 
     // all field metadata

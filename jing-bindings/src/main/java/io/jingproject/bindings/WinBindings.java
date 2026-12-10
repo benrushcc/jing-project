@@ -144,22 +144,28 @@ public interface WinBindings {
     int setNonblocking(int socket);
 
     @Downcall(methodName = "jing_win_bind", critical = true)
-    int bind(int socket, int type, long addr, int port);
+    int bind(int socket, long addr);
 
     @Downcall(methodName = "jing_win_listen", critical = true)
     int listen(int socket, int backlog);
 
     @Downcall(methodName = "jing_win_accept", critical = true)
-    int accept(int socket, long buf);
+    int accept(int socket, long addr);
 
     @Downcall(methodName = "jing_win_connect", critical = true)
-    int connect(int socket, int type, long addr, int port);
+    int connect(int socket, long addr);
 
     @Downcall(methodName = "jing_win_recv", critical = true)
     int recv(int socket, long buf, int len);
 
     @Downcall(methodName = "jing_win_send", critical = true)
     int send(int socket, long buf, int len);
+
+    @Downcall(methodName = "jing_win_recvfrom", critical = true)
+    int recvfrom(int socket, long buf, int len, long addr);
+
+    @Downcall(methodName = "jing_win_sendto", critical = true)
+    int sendto(int socket, long buf, int len, long addr);
 
     @Downcall(methodName = "jing_win_read_int", critical = true)
     int readInt(int socket);
@@ -176,7 +182,7 @@ public interface WinBindings {
     @Downcall(methodName = "jing_win_uds_accept")
     int udsAccept(int socket);
 
-    // wepoll related functions
+    // wepoll related methods
     @Downcall(methodName = "jing_win_wepoll_in",critical = true)
     int wepollIn();
 

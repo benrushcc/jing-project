@@ -36,7 +36,8 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
     protected ArenaBase(long size, int shrinkThreshold, int initialPages) {
         long granularity = granularity();
         long pageSize = pageSize();
-        long alignedSize = Utils.alignUp(size, granularity);
+        
+        long alignedSize = alignUp(size, granularity);
         long initialCommit = Math.multiplyExact(initialPages, pageSize);
         if(alignedSize < initialCommit) {
             throw new ForeignException("arena size too small : " + alignedSize);
@@ -50,6 +51,10 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         this.cnt = 0;
         commit(addr, initialCommit);
     }
+    
+    private static long alignUp(long value, long alignment) {
+        return (Math.addExact(value, alignment - 1L)) & -alignment;
+    }
 
     public long pos() {
         return pos;
@@ -60,7 +65,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
     }
 
     public long slice(long size, long alignment) {
-        long alignedPos = Utils.alignUp(pos, alignment);
+        long alignedPos = alignUp(pos, alignment);
         long newPos = Math.addExact(alignedPos, size);
         if(newPos > bound) {
             return 0L;
@@ -68,7 +73,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         if(newPos > committed) {
             long grown = Math.addExact(committed, committed) - addr;
             long pageSize = pageSize();
-            long newCommitted = newPos > grown ? Utils.alignUp(newPos, pageSize) : grown;
+            long newCommitted = newPos > grown ? alignUp(newPos, pageSize) : grown;
             if(newCommitted > bound) {
                 return 0L;
             }
@@ -85,7 +90,7 @@ public sealed abstract class ArenaBase implements AutoCloseable permits ArenaBas
         }
         long pageSize = pageSize();
         if(peak < pos) {
-            peak = Utils.alignUp(pos, pageSize);
+            peak = alignUp(pos, pageSize);
         }
         if(previous == addr) {
             if(++cnt >= shrinkThreshold) {

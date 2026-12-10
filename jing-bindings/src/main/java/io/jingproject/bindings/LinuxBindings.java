@@ -6,31 +6,34 @@ import io.jingproject.ffm.FFM;
 
 @FFM(libraryName = "jing_bindings", supportedOS = {Os.LINUX})
 public interface LinuxBindings {
-    @Downcall(methodName = "jing_linux_epoll_in",critical = true)
+    @Downcall(methodName = "jing_linux_eintr", critical = true)
+    int eintr();
+
+    @Downcall(methodName = "jing_linux_epoll_in", critical = true)
     int epollIn();
 
-    @Downcall(methodName = "jing_linux_epoll_out",critical = true)
+    @Downcall(methodName = "jing_linux_epoll_out", critical = true)
     int epollOut();
 
-    @Downcall(methodName = "jing_linux_epoll_rdhup",critical = true)
+    @Downcall(methodName = "jing_linux_epoll_rdhup", critical = true)
     int epollRdhup();
 
-    @Downcall(methodName = "jing_linux_epoll_err",critical = true)
+    @Downcall(methodName = "jing_linux_epoll_err", critical = true)
     int epollErr();
 
-    @Downcall(methodName = "jing_linux_epoll_hup",critical = true)
+    @Downcall(methodName = "jing_linux_epoll_hup", critical = true)
     int epollHup();
 
-    @Downcall(methodName = "jing_linux_epoll_ctl_add",critical = true)
+    @Downcall(methodName = "jing_linux_epoll_ctl_add", critical = true)
     int epollAdd();
 
-    @Downcall(methodName = "jing_linux_epoll_ctl_mod",critical = true)
+    @Downcall(methodName = "jing_linux_epoll_ctl_mod", critical = true)
     int epollMod();
 
-    @Downcall(methodName = "jing_linux_epoll_ctl_del",critical = true)
+    @Downcall(methodName = "jing_linux_epoll_ctl_del", critical = true)
     int epollDel();
 
-    @Downcall(methodName = "jing_linux_epoll_cloexec",critical = true)
+    @Downcall(methodName = "jing_linux_epoll_cloexec", critical = true)
     int epollCloexec();
 
     @Downcall(methodName = "jing_linux_epoll_create", critical = true)

@@ -95,6 +95,8 @@ typedef struct {
 	jing_data data;
 } jing_result;
 
+
+
 static_assert(sizeof(jing_result) == 16, "jing_result size mismatch");
 
 #define JING_SYSTEM_ERROR_FLAG 0

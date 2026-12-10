@@ -5,6 +5,7 @@
 #if defined(JING_OS_MACOS) && JING_OS_MACOS
 #include <stdint.h>
 #include <sys/event.h>
+JING_EXPORT_SYMBOL int jing_macos_eintr(void);
 
 JING_EXPORT_SYMBOL int16_t jing_macos_evfilt_read(void);
 

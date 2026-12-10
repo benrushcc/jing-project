@@ -231,7 +231,7 @@ public final class JsonDeserializerOption {
             if (charBufferSize < JsonDeserializerContext.CHAR_BUFFER_INITIAL_SIZE) {
                 throw new IllegalArgumentException("charBufferSize out of range : " + charBufferSize);
             }
-            this.charBufferSize = Utils.roundUp(charBufferSize, ByteVector.SPECIES_MAX.length());
+            this.charBufferSize = (Math.addExact(charBufferSize, ByteVector.SPECIES_MAX.length() - 1)) & -ByteVector.SPECIES_MAX.length();
             return this;
         }
 

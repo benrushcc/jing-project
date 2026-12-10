@@ -115,28 +115,28 @@ public interface PosixBindings {
     int setNonblocking(int socket);
 
     @Downcall(methodName = "jing_posix_bind", critical = true)
-    int bind(int socket, int type, long addr, int port);
+    int bind(int socket, long addr);
 
     @Downcall(methodName = "jing_posix_listen", critical = true)
     int listen(int socket, int backlog);
 
-    @Downcall(methodName = "jing_posix_connect", critical = true)
-    int connect(int socket, int type, long addr, int port);
-
     @Downcall(methodName = "jing_posix_accept", critical = true)
-    int accept(int socket, long buf);
+    int accept(int socket, long addr);
 
-    @Downcall(methodName = "jing_posix_send", critical = true)
-    int send(int socket, long buf, int len);
+    @Downcall(methodName = "jing_posix_connect", critical = true)
+    int connect(int socket, long addr);
 
     @Downcall(methodName = "jing_posix_recv", critical = true)
     int recv(int socket, long buf, int len);
 
-    @Downcall(methodName = "jing_posix_sendto", critical = true)
-    int sendto(int socket, int type, long addr, int port, long buf, int len);
+    @Downcall(methodName = "jing_posix_send", critical = true)
+    int send(int socket, long buf, int len);
 
     @Downcall(methodName = "jing_posix_recvfrom", critical = true)
-    int recvfrom(int socket, long data, int len, long buf);
+    int recvfrom(int socket, long buf, int len, long addr);
+
+    @Downcall(methodName = "jing_posix_sendto", critical = true)
+    int sendto(int socket, long buf, int len, long addr);
 
     @Downcall(methodName = "jing_posix_read", critical = true)
     int read(int fd, long buf, int len);
@@ -145,7 +145,7 @@ public interface PosixBindings {
     int write(int fd, long buf, int len);
 
     @Downcall(methodName = "jing_posix_socketpair", critical = true)
-    long socketpair(int domain, int type);
+    int socketpair(int domain, int type, long p);
 
     @Downcall(methodName = "jing_posix_read_int", critical = true)
     int readInt(int socket);

@@ -24,20 +24,20 @@ public final class NetHandlers {
         for (NetHandlerFacade facade : facades) {
             Class<?> handlerType = facade.handlerType();
             Map<Class<?>, NetHandlerFacade> map;
-            if(handlerType == TcpServerInboundHandler.class) {
+            if (handlerType == NetHandler.TsiHandler.class) {
                 map = si;
-            } else if(handlerType == TcpServerOutboundHandler.class) {
+            } else if (handlerType == NetHandler.TsoHandler.class) {
                 map = so;
-            } else if(handlerType == TcpInboundHandler.class) {
+            } else if (handlerType == NetHandler.TiHandler.class) {
                 map = ti;
-            } else if(handlerType == TcpOutboundHandler.class) {
+            } else if (handlerType == NetHandler.ToHandler.class) {
                 map = to;
-            } else if(handlerType == UdpInboundHandler.class) {
+            } else if (handlerType == NetHandler.UiHandler.class) {
                 map = ui;
-            } else if(handlerType == UdpOutboundHandler.class) {
+            } else if (handlerType == NetHandler.UoHandler.class) {
                 map = uo;
             } else {
-                throw new ExceptionInInitializerError("failed so match handler type : " + handlerType.getCanonicalName());
+                throw new ExceptionInInitializerError("failed so match handler domain : " + handlerType.getCanonicalName());
             }
             if (map.put(facade.implType(), facade) != null) {
                 throw new ExceptionInInitializerError("duplicate net handler facade : " + facade.getClass().getCanonicalName());

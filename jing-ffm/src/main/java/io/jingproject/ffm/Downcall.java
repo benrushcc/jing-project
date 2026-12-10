@@ -5,8 +5,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-// downcall marked annotations for calling into shared library functions at runtime.
-// the JVM could support variadic functions, heap segment arguments, or VM-level
+// downcall marked annotations for calling into shared library methods at runtime.
+// the JVM could support variadic methods, heap segment arguments, or VM-level
 // error handling, but doing so would make the system overly complex.
 // keeping downcalls straightforward and lightweight is our first concern.
 @Retention(RetentionPolicy.SOURCE)

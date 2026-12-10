@@ -7,9 +7,10 @@ import java.util.List;
 
 public record FfmProcessorInfo(
         TypeElement element,
-        String libraryName,
+        String libName,
         List<String> dependsOn,
         List<Os> supportedOS,
+        String onLoad,
         List<FfmDowncallInfo> ffmDowncallInfos
 ) {
 }

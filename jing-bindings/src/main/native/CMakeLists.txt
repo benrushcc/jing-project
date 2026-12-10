@@ -104,7 +104,7 @@ set_target_properties(jing_bindings PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
-target_sources(jing_bindings PRIVATE src/jing_common.c src/jing_comp.c src/jing_ssl.c)
+target_sources(jing_bindings PRIVATE src/jing_common.c src/jing_net.c src/jing_comp.c src/jing_ssl.c)
 
 if(WIN32)
     target_sources(jing_bindings PRIVATE src/jing_win.c)

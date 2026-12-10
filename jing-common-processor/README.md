@@ -116,7 +116,7 @@ At the build phase, `jing-maven-plugin` reads `jing-providers.json` and produces
 
 ### GeneratorSource
 
-The main entry point for generating a Java source file. It manages:
+The main node point for generating a Java source file. It manages:
 
 - **Package and class name derivation** -- automatically derives the output class name from the source `TypeElement` and a `tag` string via `Utils.generateClassName(simpleName, tag)`.
 - **Import management** -- tracks all referenced types, resolves simple names, detects conflicts, and uses fully-qualified names when necessary. Automatically skips `java.lang` imports.
@@ -127,7 +127,7 @@ The main entry point for generating a Java source file. It manages:
 GeneratorSource source = new GeneratorSource(targetTypeElement, "Provider");
 source.register(MyClass.class);       // import MyClass
 source.register(otherSource);         // import from another GeneratorSource
-String resolved = source.registerFieldElement(fieldElement);  // import and resolve field type
+String resolved = source.registerFieldElement(fieldElement);  // import and resolve field domain
 
 GeneratorBlock block = new GeneratorBlock();
 block.addLine("public class " + source.className() + " implements " + resolved + " {");

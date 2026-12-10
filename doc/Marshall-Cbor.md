@@ -79,7 +79,7 @@
 | `CborText(String)` | UTF-8 text，非 null |
 | `CborBytesType(byte[])` | major 2 byte string 的值对象 |
 | `CborArray(List<CborValue>)` | 数组，防御性拷贝 |
-| `CborMap(List<CborMapEntry>)` | map，保持 entry 顺序 |
+| `CborMap(List<CborMapEntry>)` | map，保持 node 顺序 |
 | `CborMapEntry(CborValue key, CborValue value)` | 非 null key/value |
 | `CborNull()` | `0xf6` |
 | `CborTaggedType(long tag, CborValue value)` | major 6 tag |
@@ -96,7 +96,7 @@
 
 - 数组/ map / tag 通过显式栈展开；
 - 不依赖 Java 递归；
-- map 保持 entry 顺序，不排序。
+- map 保持 node 顺序，不排序。
 
 ---
 
@@ -467,7 +467,7 @@ jing：
 数据：
 
 - Integer：64 个 `NumberEntity`；
-- Map：1000 个 entry；
+- Map：1000 个 node；
 - StringArray/StringBean：1000 个元素，size=32；
 - Twi：`twitter.json` 完整对象；
 - 反序列化双方共用同一份 CBOR 字节，避免输入差异。

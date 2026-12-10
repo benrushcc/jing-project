@@ -7,6 +7,10 @@
 #include <sys/time.h>
 #include <errno.h>
 
+int jing_macos_eintr(void) {
+	return EINTR;
+}
+
 int16_t jing_macos_evfilt_read(void) {
 	return EVFILT_READ;
 }

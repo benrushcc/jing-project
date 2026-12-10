@@ -1,67 +1,67 @@
 package io.jingproject.net;
 
-import io.jingproject.common.MpscQueue;
+import io.jingproject.common.ConfigurationFactory;
 import io.jingproject.common.LifeCycle;
+import io.jingproject.common.MpscQueue;
+import io.jingproject.common.anno.Fragile;
 
-import java.util.List;
-import java.util.stream.IntStream;
+import java.time.Duration;
 
+@Fragile
 public final class Coor implements LifeCycle {
-    private final NetConfig config;
-    private final List<Entry> entries;
+    private static final int WORKER_QUEUE_SIZE = ConfigurationFactory.confAsInt("jing.net.worker.queuesize", 1024);
+    private static final String WORKER_THREAD_NAME_PREFIX = ConfigurationFactory.conf("jing.net.worker.prefix", "jing-worker-");
+    private static final long SHUTDOWN_TIMEOUT = ConfigurationFactory.confAsLong("jing.net.shutdowntimeout", 30000L);
+    private final Node[] nodes;
 
-    private record Entry(
-            MpscQueue<WorkerMsg> queue,
-            Slots slots,
-            Thread workerThread
-    ) {
-    }
-
-    public Coor() {
-        this(NetConfig.create());
-    }
-
-    public Coor(NetConfig config) {
-        this.config = config;
-        this.entries = IntStream.range(0, config.threadPairs()).mapToObj(i -> {
-            MpscQueue<WorkerMsg> queue = new MpscQueue<>(config.workerQueueSize());
+    public Coor(int size) {
+        this.nodes = new Node[size];
+        for(int i = 0; i < size; i++) {
+            MpscQueue<WTask> queue = new MpscQueue<>(WORKER_QUEUE_SIZE);
             Slots slots = new Slots();
-            Worker worker = new Worker(config, queue, slots, i);
-            Thread workerThread = Thread.ofPlatform().name(config.workerThreadNamePrefix(), i).unstarted(worker);
-            return new Entry(queue, slots, workerThread);
-        }).toList();
+            Worker worker = new Worker(queue, slots, i);
+            Thread workerThread = Thread.ofPlatform().name(WORKER_THREAD_NAME_PREFIX, i).unstarted(worker);
+            nodes[i] = new Node(queue, slots, workerThread);
+        }
     }
 
-    public NetConfig config() {
-        return config;
+    public int size() {
+        return nodes.length;
     }
 
-    public MpscQueue<WorkerMsg> queue(int seq) {
-        return entries.get(seq).queue();
+    public MpscQueue<WTask> queue(int seq) {
+        return nodes[seq].queue();
     }
 
     public int newSlot(int seq) {
-        return entries.get(seq).slots().nextSlot();
+        return nodes[seq].slots().nextSlot();
     }
 
     @Override
     public void start() {
-        for (Entry entry : entries) {
-            entry.workerThread().start();
+        for (Node node : nodes) {
+            node.wThread().start();
         }
     }
 
     @Override
     public void stop() {
-        for (Entry entry : entries) {
-            entry.queue().produce(new WorkerMsg.ShutdownMsg(config.shutdownTimeout()));
+        for (Node node : nodes) {
+            node.queue().produce(new WTask.Exit(Duration.ofMillis(SHUTDOWN_TIMEOUT)));
         }
-        for (Entry entry : entries) {
+        for (Node node : nodes) {
             try {
-                entry.workerThread().join();
+                node.wThread().join();
             } catch (InterruptedException e) {
                 throw new NetException("thread interrupted while shutting down");
             }
         }
+    }
+
+    private record Node(
+            MpscQueue<WTask> queue,
+            Slots slots,
+            Thread wThread
+    ) {
     }
 }

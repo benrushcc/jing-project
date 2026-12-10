@@ -2,377 +2,449 @@ package io.jingproject.net;
 
 import io.jingproject.bindings.alloc.Allocator;
 import io.jingproject.bindings.alloc.ArenaBase;
+import io.jingproject.common.ConfigurationFactory;
 import io.jingproject.common.MpscQueue;
 import io.jingproject.common.Os;
-import io.jingproject.common.log.Logger;
-import io.jingproject.common.log.LoggerFactory;
-import io.jingproject.ffm.NativeSegmentAccess;
 
-import java.lang.foreign.MemorySegment;
-import java.util.List;
 import java.util.Map;
 
 public final class Worker implements Runnable {
-    private static final Logger log = LoggerFactory.getLogger(Worker.class);
+    private static final int SIZE = 64;
+    private static final int FAILURE_SIZE = 16;
     private static final String WAKER_TYPE = System.getProperty("jing.net.waker", "");
-    private static final NetBindings NET_BINDINGS = NetBindings.IMPL;
-    private static final int CONNECT_BLOCK = NET_BINDINGS.connectBlockCode();
-    private static final int SEND_BLOCK = NET_BINDINGS.sendBlockCode();
-
-    private static final int AF_INET = NET_BINDINGS.afInetCode();
-    private static final int AF_INET6 = NET_BINDINGS.afInet6Code();
-    private static final int AF_UNIX = NET_BINDINGS.afUnixCode();
-
-    private static final int SOL_SOCKET = NET_BINDINGS.solSocketCode();
-
-    private static final int SOCK_STREAM = NET_BINDINGS.sockStreamCode();
-    private static final int SOCK_DGRAM = NET_BINDINGS.sockDgramCode();
-
-    private static final int IPPROTO_TCP = NET_BINDINGS.ipprotoTcpCode();
-    private static final int IPPROTO_UDP = NET_BINDINGS.ipprotoUdpCode();
-    private static final int IPPROTO_IPV6 = NET_BINDINGS.ipprotoIpv6Code();
-
-    private static final int SO_REUSEADDR = NET_BINDINGS.soReuseAddrCode();
-    private static final int TCP_NODELAY = NET_BINDINGS.tcpNoDelayCode();
-    private static final int IPV6_V6ONLY = NET_BINDINGS.ipv6OnlyCode();
-    private static final int SO_RCVBUF = NET_BINDINGS.soRcvbufCode();
-    private static final int SO_SNDBUF = NET_BINDINGS.soSndbufCode();
-
-    private final NetConfig config;
-    private final MpscQueue<WorkerMsg> queue;
+    private static final String POLLER_THREAD_NAME_PREFIX = ConfigurationFactory.conf("jing.net.poller.prefix", "jing-poller-");
+    private static final long ARENA_SIZE = ConfigurationFactory.confAsLong("jing.net.worker.arenasize", 67108864L);
+    private static final int ARENA_SHRINK_THRESHOLD = ConfigurationFactory.confAsInt("jing.net.worker.arenashrinkthreshold", 2);
+    private static final int ARENA_INITIAL_PAGES = ConfigurationFactory.confAsInt("jing.net.worker.arenainitialpages", 16);
+    private static final int WTASK_BATCH_SIZE = ConfigurationFactory.confAsInt("jing.net.wtask.batchsize", 1024);
+    private static final int PTASK_BATCH_SIZE = ConfigurationFactory.confAsInt("jing.net.ptask.batchsize", 1024);
+    private final MpscQueue<WTask> queue;
     private final Slots slots;
     private final int seq;
 
-    public Worker(NetConfig config, MpscQueue<WorkerMsg> queue, Slots slots, int seq) {
-        this.config = config;
+    public Worker(MpscQueue<WTask> queue, Slots slots, int seq) {
         this.queue = queue;
         this.slots = slots;
         this.seq = seq;
     }
 
-    private static void logSwallowed(String action, RuntimeException e) {
-        log.error("exception swallowed while invoking [" + action + "], cause : " + e.getMessage(), e);
+    private static Waker newWaker() {
+        return switch (Os.current()) {
+            case WINDOWS -> new Waker.UdsWaker();
+            case LINUX -> {
+                if (WAKER_TYPE.equals("uds")) {
+                    yield new Waker.UdsWaker();
+                }
+                if (WAKER_TYPE.equals("spair")) {
+                    yield new Waker.SpairWaker();
+                }
+                yield new Waker.EfdWaker();
+            }
+            case MACOS -> {
+                if (WAKER_TYPE.equals("uds")) {
+                    yield new Waker.UdsWaker();
+                }
+                yield new Waker.SpairWaker();
+            }
+        };
     }
 
-    private static Waker newWaker() {
-       return switch (Os.current()) {
-           case WINDOWS -> new Waker.UdsWaker();
-           case LINUX -> {
-               if(WAKER_TYPE.equals("uds")) {
-                   yield new Waker.UdsWaker();
-               }
-               if(WAKER_TYPE.equals("spair")) {
-                   yield new Waker.SpairWaker();
-               }
-               yield new Waker.EfdWaker();
-           }
-           case MACOS -> {
-               if(WAKER_TYPE.equals("uds")) {
-                   yield new Waker.UdsWaker();
-               }
-               yield new Waker.SpairWaker();
-           }
-       };
+    @Override
+    public void run() {
+        try(Engine engine = new Engine(queue, slots, seq)) {
+            engine.loop();
+        }
     }
 
     private static abstract class Node {
-        protected final Loc local;
-        protected final Map<String, NetOption> options;
-        protected final List<Object> resources;
+        private final int socket;
+        private final Map<String, NetOption> options;
+        private final Object[] resources;
 
-        public Node(WorkerMsg.ConfigureMsg configureMsg) {
-            this.local = configureMsg.local();
-            this.options = configureMsg.options();
-            this.resources = configureMsg.resources();
+        Node(int socket, Map<String, NetOption> options, Object[] resources) {
+            this.socket = socket;
+            this.options = options;
+            this.resources = resources;
         }
-
-
     }
 
-    private static final class TcpServerNode extends Node {
-        private final TcpServerChRef ref;
+    private static final class TsNode extends Node {
+        private final ChRef.TsRef ref;
         private final int inboundMask;
-        private final TcpServerInboundHandler inboundHandler;
+        private final NetHandler.TsiHandler inboundHandler;
         private final int outboundMask;
-        private final TcpServerOutboundHandler outboundHandler;
+        private final NetHandler.TsoHandler outboundHandler;
 
-        public TcpServerNode(WorkerMsg.ConfigureMsg configureMsg) {
-            super(configureMsg);
-            this.ref = (TcpServerChRef) configureMsg.ref();
-            NetHandlerFacade inboundFacade = NetHandlers.siFacade(configureMsg.inboundHandlers().getFirst());
+        TsNode(WTask.TsConf tsConf, int socket) {
+            super(socket, tsConf.options(), tsConf.resources());
+            this.ref = tsConf.ref();
+            NetHandlerFacade inboundFacade = NetHandlers.siFacade(tsConf.inboundHandler());
             this.inboundMask = inboundFacade.mask();
-            this.inboundHandler = (TcpServerInboundHandler) inboundFacade.newHandler();
-            NetHandlerFacade outboundFacade = NetHandlers.soFacade(configureMsg.inboundHandlers().getFirst());
+            this.inboundHandler = (NetHandler.TsiHandler) inboundFacade.newHandler();
+            NetHandlerFacade outboundFacade = NetHandlers.soFacade(tsConf.outboundHandler());
             this.outboundMask = outboundFacade.mask();
-            this.outboundHandler = (TcpServerOutboundHandler) outboundFacade.newHandler();
-        }
-
-        public void fail(TcpServerFailure failure) {
-            if((inboundMask & TcpServerInboundHandler.ON_FAILURE_MASK) != 0) {
-                inboundHandler.onFailure(failure);
-            }
-            if((outboundMask & TcpServerInboundHandler.ON_FAILURE_MASK) != 0) {
-                outboundHandler.onFailure(failure);
-            }
+            this.outboundHandler = (NetHandler.TsoHandler) outboundFacade.newHandler();
         }
     }
 
-    private static final class TcpNode extends Node {
-        private final TcpChRef ref;
+    private static final class TcNode extends Node {
+        private final ChRef.TcRef ref;
         private final Loc remote;
-        private final List<MaskedInboundHandler> inboundHandlers;
-        private final List<MaskedOutboundHandler> outboundHandlers;
+        private final int[] inboundMasks;
+        private final NetHandler.TiHandler[] inboundHandlers;
+        private final int[] outboundMasks;
+        private final NetHandler.ToHandler[] outboundHandlers;
 
-        record MaskedInboundHandler(int mask, TcpInboundHandler tcpInboundHandler) {
-
-        }
-
-        record MaskedOutboundHandler(int mask, TcpOutboundHandler tcpOutboundHandler) {
-
-        }
-
-        public TcpNode(WorkerMsg.ConfigureMsg configureMsg) {
-            super(configureMsg);
-            this.ref = (TcpChRef) configureMsg.ref();
-            this.remote = configureMsg.remote();
-            this.inboundHandlers = configureMsg.inboundHandlers().stream().map(implType -> {
-                NetHandlerFacade fc = NetHandlers.tiFacade(implType);
-                int mask = fc.mask();
-                TcpInboundHandler handler = (TcpInboundHandler) fc.newHandler();
-                return new MaskedInboundHandler(mask, handler);
-            }).toList();
-            this.outboundHandlers = configureMsg.outboundHandlers().stream().map(implType -> {
-                NetHandlerFacade fc = NetHandlers.toFacade(implType);
-                int mask = fc.mask();
-                TcpOutboundHandler handler = (TcpOutboundHandler) fc.newHandler();
-                return new MaskedOutboundHandler(mask, handler);
-            }).toList();
-        }
-
-
-        protected void fail(TcpFailure failure) {
-            for (MaskedInboundHandler m : inboundHandlers) {
-                if((m.mask() & TcpInboundHandler.ON_FAILURE_MASK) != 0) {
-                    m.tcpInboundHandler().onFailure(failure);
-                }
+        public TcNode(WTask.TcConf tcConf, int socket) {
+            super(socket, tcConf.options(), tcConf.resources());
+            this.ref = tcConf.ref();
+            this.remote = tcConf.remote();
+            int isize = tcConf.inboundHandlers().size();
+            this.inboundMasks = new int[isize];
+            this.inboundHandlers = new NetHandler.TiHandler[isize];
+            int osize = tcConf.outboundHandlers().size();
+            this.outboundMasks = new int[osize];
+            this.outboundHandlers = new NetHandler.ToHandler[osize];
+            for (int i = 0; i < isize; i++) {
+                Class<? extends NetHandler.TiHandler> c = tcConf.inboundHandlers().get(i);
+                NetHandlerFacade n = NetHandlers.tiFacade(c);
+                inboundMasks[i] = n.mask();
+                inboundHandlers[i] = (NetHandler.TiHandler) n.newHandler();
             }
-            for (MaskedOutboundHandler m : outboundHandlers) {
-                if((m.mask() & TcpOutboundHandler.ON_FAILURE_MASK) != 0) {
-                    m.tcpOutboundHandler().onFailure(failure);
-                }
+            for(int i = 0; i < osize; i++) {
+                Class<? extends NetHandler.ToHandler> c = tcConf.outboundHandlers().get(i);
+                NetHandlerFacade n = NetHandlers.toFacade(c);
+                outboundMasks[i] = n.mask();
+                outboundHandlers[i] = (NetHandler.ToHandler) n.newHandler();
             }
         }
+
+
     }
 
-    private static final class UdpNode extends Node {
-        private final UdpChRef ref;
+    private static final class UNode extends Node {
+        private final ChRef.URef ref;
+        private final Loc remote;
+        private final int[] inboundMasks;
+        private final NetHandler.UiHandler[] inboundHandlers;
+        private final int[] outboundMasks;
+        private final NetHandler.UoHandler[] outboundHandlers;
 
-        public UdpNode(WorkerMsg.ConfigureMsg configureMsg) {
-            super(configureMsg);
-            this.ref = (UdpChRef) configureMsg.ref();
+        public UNode(WTask.UConf uConf, int socket) {
+            super(socket, uConf.options(), uConf.resources());
+            this.ref = uConf.ref();
+            this.remote = uConf.remote();
+            int isize = uConf.inboundHandlers().size();
+            this.inboundMasks = new int[isize];
+            this.inboundHandlers = new NetHandler.UiHandler[isize];
+            int osize = uConf.outboundHandlers().size();
+            this.outboundMasks = new int[osize];
+            this.outboundHandlers = new NetHandler.UoHandler[osize];
+            for (int i = 0; i < isize; i++) {
+                Class<? extends NetHandler.UiHandler> c = uConf.inboundHandlers().get(i);
+                NetHandlerFacade n = NetHandlers.uiFacade(c);
+                inboundMasks[i] = n.mask();
+                inboundHandlers[i] = (NetHandler.UiHandler) n.newHandler();
+            }
+            for(int i = 0; i < osize; i++) {
+                Class<? extends NetHandler.UoHandler> c = uConf.outboundHandlers().get(i);
+                NetHandlerFacade n = NetHandlers.uoFacade(c);
+                outboundMasks[i] = n.mask();
+                outboundHandlers[i] = (NetHandler.UoHandler) n.newHandler();
+            }
         }
 
-        public void fail(Throwable throwable) {
-
-        }
     }
 
     private static final class Engine implements AutoCloseable {
-        private static final int SIZE = 64;
-        private final ArenaBase arenaBase;
+        private final MpscQueue<WTask> queue;
+        private final Slots slots;
         private final Waker waker;
         private final Pub pub;
-        private final PollerMsg[] pollerMsgs;
-        private final WorkerMsg[] workerMsgs;
+        private final WTask[] wTasks;
+        private final PTask[] pTasks;
+        private final Failure[] failures;
+        private int fIndex = 0;
+        private final ArenaBase arenaBase;
         private final Thread pollerThread;
-        private Node[] entries = new Node[SIZE];
-        private int pollerIndex;
-        private int state;
+        private Node[] nodes;
 
-        Engine(NetConfig config, int seq) {
-            this.arenaBase = ArenaBase.newInstance(config.pollerArenaSize(), config.pollerArenaShrinkThreshold(), config.pollerArenaInitialPages());
+        private PTask[] pendingPTasks;
+        private int pIndex = 0;
+
+        private int socket = -1;
+        private boolean blocked = false;
+        private boolean pReady = true;
+
+        Engine(MpscQueue<WTask> queue, Slots slots, int seq) {
+            this.queue = queue;
+            this.slots = slots;
             this.waker = newWaker();
             this.pub = waker.pub();
-            this.pollerMsgs = new PollerMsg[config.pollerBatchSize()];
-            this.workerMsgs = new WorkerMsg[config.workerBatchSize()];
-            Poller poller = new Poller(config, pollerMsgs, waker.sub());
-            this.pollerThread = Thread.ofPlatform().name(config.pollerThreadNamePrefix(), seq).start(poller);
+            this.wTasks = new WTask[WTASK_BATCH_SIZE];
+            this.pTasks = new PTask[PTASK_BATCH_SIZE];
+            this.failures = new Failure[FAILURE_SIZE];
+            this.arenaBase = ArenaBase.newInstance(ARENA_SIZE, ARENA_SHRINK_THRESHOLD, ARENA_INITIAL_PAGES);
+            this.pollerThread = Thread.ofPlatform().name(POLLER_THREAD_NAME_PREFIX, seq).start(new Poller(queue, slots, waker, pTasks));
+            this.nodes = new Node[SIZE];
         }
 
-        public WorkerMsg[] workerMsgs() {
-            return workerMsgs;
+        public void loop() {
+
         }
 
-        public int state() {
-            return state;
-        }
-
-        public void setState(int state) {
-            this.state = state;
-        }
-
-        public void addNode(int slot, Node node) {
-            int len = entries.length;
-            if(slot == len) {
-                Node[] newNodes = new Node[Math.multiplyExact(2, len)];
-                System.arraycopy(entries, 0, newNodes, 0, len);
-                entries = newNodes;
+        private void handle(WTask wTask) {
+            switch (wTask) {
+                case WTask.IoReady _ -> handleIoReady();
+                case WTask.IoErr ioErr -> handleIoErr();
+                case WTask.IoAccept ioAccept -> handleIoAccept();
+                case WTask.IoRecv ioRecv -> handleIoRecv();
+                case WTask.IoRecvfrom ioRecvfrom -> handleIoRecvfrom();
+                case WTask.IoWritable ioWritable -> handleIoWritable();
+                case WTask.TsConf tsConf -> handleTsConf(tsConf);
+                case WTask.TcConf tcConf -> handleTcConf(tcConf);
+                case WTask.UConf uConf -> handleUConf(uConf);
+                case WTask.Update update -> handleUpdate(update);
+                case WTask.Timeout timeout -> handleTimeout(timeout);
+                case WTask.Write write -> handleWrite(write);
+                case WTask.Shutdown shutdown -> handleShutdown(shutdown);
+                case WTask.Close close -> handleClose(close);
+                case WTask.Exit exit -> handleExit(exit);
             }
-            if(entries[slot] != null) {
-                throw new NetError("node already exists");
-            }
-            entries[slot] = node;
         }
 
-        public Allocator newAlloc() {
-            return Allocator.newArenaAllocator(arenaBase);
+        private void handleIoReady() {
+
+        }
+
+        private void handleIoErr() {
+
+        }
+
+        private void handleIoAccept() {
+
+        }
+
+        private void handleIoRecv() {
+
+        }
+
+        private void handleIoRecvfrom() {
+
+        }
+
+        private void handleIoWritable() {
+
+        }
+
+        private void handleTsConf(WTask.TsConf tsConf) {
+            int slot = tsConf.ref().slot();
+            if(slot == nodes.length) {
+                Node[] newNodes = new Node[Math.addExact(nodes.length, nodes.length)];
+                System.arraycopy(nodes, 0, newNodes, 0, nodes.length);
+                nodes = newNodes;
+            }
+            if(nodes[slot] != null) {
+                return ;
+            }
+            TsNode tsNode = new TsNode(tsConf, socket);
+            Loc local = tsConf.local();
+            Map<String, NetOption> options = tsConf.options();
+            int backlog = tsConf.backlog();
+            if(tcpSocket(local) && setNonBlocking() && setReuseAddr(options) && setTcpNoDelay(options) &&
+                    setIpv6Only(local, options) && setSoRcvbuf(options) && setSoSndbuf(options) && bind(local) && listen(backlog)) {
+                nodes[slot] = tsNode;
+                pTasks[pIndex++] = new PTask.TsConf(socket, slot);
+                return ;
+            }
+        }
+
+        private void handleTcConf(WTask.TcConf tcConf) {
+            Loc local = tcConf.local();
+            Map<String, NetOption> options = tcConf.options();
+            Loc remote = tcConf.remote();
+            if (tcpSocket(local) && setNonBlocking() && setReuseAddr(options) && setTcpNoDelay(options) &&
+                    setIpv6Only(local, options) && setSoRcvbuf(options) && setSoSndbuf(options) && bind(local) && connect(remote)) {
+
+            }
+        }
+
+        private void handleUConf(WTask.UConf uConf) {
+            Loc local = uConf.local();
+            Map<String, NetOption> options = uConf.options();
+            if (udpSocket(local) && setNonBlocking() && setReuseAddr(options) && setIpv6Only(local, options)
+                    && setSoRcvbuf(options) && setSoSndbuf(options) && bind(local)) {
+
+            } else {
+
+            }
+        }
+
+        private void handleUpdate(WTask.Update update) {
+
+        }
+
+        private void handleTimeout(WTask.Timeout timeout) {
+
+        }
+
+        private void handleWrite(WTask.Write write) {
+
+        }
+
+        private void handleShutdown(WTask.Shutdown shutdown) {
+
+        }
+
+        private void handleClose(WTask.Close close) {
+
+        }
+
+        private void handleExit(WTask.Exit exit) {
+
+        }
+
+        private boolean tcpSocket(Loc loc) {
+            int r = NetOps.socket(loc.domain(), NetOps.sockStreamCode(), NetOps.ipprotoTcpCode());
+            if (r < 0) {
+                failures[fIndex++] = new Failure(-r, Failure.Op.SOCKET, "failed to create tcp socket");
+                return false;
+            }
+            socket = r;
+            return true;
+        }
+
+        private boolean udpSocket(Loc loc) {
+            int r = NetOps.socket(loc.domain(), NetOps.sockDgramCode(), NetOps.ipprotoUdpCode());
+            if (r < 0) {
+                failures[fIndex++] = new Failure(-r, Failure.Op.SOCKET, "failed to create udp socket");
+                return false;
+            }
+            socket = r;
+            return true;
+        }
+
+        private boolean setNonBlocking() {
+            int r = NetOps.setNonBlocking(socket);
+            if (r < 0) {
+                failures[fIndex++] = new Failure(-r, Failure.Op.NON_BLOCK);
+                return false;
+            }
+            return true;
+        }
+
+        private boolean setReuseAddr(Map<String, NetOption> options) {
+            if (options.get(NetOption.REUSE_ADDR) instanceof NetOption.BoolOption(boolean v)) {
+                int solSocketCode = NetOps.solSocketCode();
+                int soReuseAddrCode = NetOps.soReuseAddrCode();
+                int r = NetOps.setSockopt(socket, solSocketCode, soReuseAddrCode, v ? 1 : 0);
+                if (r < 0) {
+                    failures[fIndex++] = new Failure(-r, Failure.Op.SET_SOCKET_OPT, "failed to set REUSE_ADDR opt");
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean setTcpNoDelay(Map<String, NetOption> options) {
+            if (options.get(NetOption.TCP_NODELAY) instanceof NetOption.BoolOption(boolean v)) {
+                int ipprotoTcpCode = NetOps.ipprotoTcpCode();
+                int tcpNoDelayCode = NetOps.tcpNoDelayCode();
+                int r = NetOps.setSockopt(socket, ipprotoTcpCode, tcpNoDelayCode, v ? 1 : 0);
+                if (r < 0) {
+                    failures[fIndex++] = new Failure(-r, Failure.Op.SET_SOCKET_OPT, "failed to set TCP_NODELAY opt");
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean setIpv6Only(Loc loc, Map<String, NetOption> options) {
+            if (loc.domain() != NetOps.afInet6Code()) {
+                failures[fIndex++] = new Failure(0, Failure.Op.SET_SOCKET_OPT, "IPV6_ONLY not supported : " + loc);
+                return false;
+            }
+            if (options.get(NetOption.IPV6_ONLY) instanceof NetOption.BoolOption(boolean v)) {
+                int ipprotoIpv6Code = NetOps.ipprotoIpv6Code();
+                int ipv6OnlyCode = NetOps.ipv6OnlyCode();
+                int r = NetOps.setSockopt(socket, ipprotoIpv6Code, ipv6OnlyCode, v ? 1 : 0);
+                if (r < 0) {
+                    failures[fIndex++] = new Failure(-r, Failure.Op.SET_SOCKET_OPT, "failed to set IPV6_ONLY opt");
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean setSoRcvbuf(Map<String, NetOption> options) {
+            if (options.get(NetOption.SO_RCVBUF) instanceof NetOption.IntOption(int v)) {
+                int solSocketCode = NetOps.solSocketCode();
+                int soRcvbufCode = NetOps.soRcvbufCode();
+                int r = NetOps.setSockopt(socket, solSocketCode, soRcvbufCode, v);
+                if (r < 0) {
+                    failures[fIndex++] = new Failure(-r, Failure.Op.SET_SOCKET_OPT, "failed to set SO_RCVBUF opt");
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean setSoSndbuf(Map<String, NetOption> options) {
+            if (options.get(NetOption.SO_SNDBUF) instanceof NetOption.IntOption(int v)) {
+                int solSocketCode = NetOps.solSocketCode();
+                int soSndbufCode = NetOps.soSndbufCode();
+                int r = NetOps.setSockopt(socket, solSocketCode, soSndbufCode, v);
+                if (r < 0) {
+                    failures[fIndex++] = new Failure(-r, Failure.Op.SET_SOCKET_OPT, "failed to set SO_SNDBUF opt");
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean bind(Loc loc) {
+            try (Allocator allocator = Allocator.newArenaAllocator(arenaBase)) {
+                long addr = allocator.alloc(Loc.ADDR_LEN);
+                loc.into(addr);
+                int r = NetOps.bind(socket, addr);
+                if (r < 0) {
+                    failures[fIndex++] = new Failure(-r, Failure.Op.BIND, "failed to bind ip : " + loc);
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        private boolean listen(int backlog) {
+            int r = NetOps.listen(socket, backlog);
+            if (r < 0) {
+                failures[fIndex++] = new Failure(-r, Failure.Op.LISTEN);
+                return false;
+            }
+            return true;
+        }
+
+        private boolean connect(Loc loc) {
+            try (Allocator allocator = Allocator.newArenaAllocator(arenaBase)) {
+                long addr = allocator.alloc(Loc.ADDR_LEN);
+                loc.into(addr);
+                int r = NetOps.connect(socket, addr);
+                if (r < 0) {
+                    int err = -r;
+                    if (err == NetOps.connectBlockCode()) {
+                        blocked = true;
+                        return true;
+                    }
+                    failures[fIndex++] = new Failure(err, Failure.Op.CONNECT, "failed to connect ip : " + loc);
+                    return false;
+                }
+                return true;
+            }
         }
 
         @Override
         public void close() {
 
-        }
-    }
-
-    @Override
-    public void run() {
-        try(Engine engine = new Engine(config, seq)) {
-            WorkerMsg[] workerMsgs = engine.workerMsgs();
-            for( ; ; ) {
-                int consumed = queue.consume(workerMsgs, workerMsgs.length);
-                for(int i = 0; i < consumed; i++) {
-                    WorkerMsg workerMsg = workerMsgs[i];
-                    switch (workerMsg) {
-                        case WorkerMsg.ConfigureMsg configureMsg -> handleConfigureMsg(engine, configureMsg);
-                        case WorkerMsg.RefMsg refMsg -> handleRefMsg(engine, refMsg);
-                        case WorkerMsg.ShutdownMsg shutdownMsg -> handleShutdownMsg(engine, shutdownMsg);
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            log.error("worker-" + seq + " failed with fatal error, exiting thread now", t);
-        }
-    }
-
-    private void handleConfigureMsg(Engine engine, WorkerMsg.ConfigureMsg configureMsg) {
-        switch (configureMsg.ref()) {
-            case TcpServerChRef tcpServerChannelRef -> handleTcpServerConfigureMsg(engine, tcpServerChannelRef, configureMsg);
-            case TcpChRef tcpChannelRef -> handleTcpConfigureMsg(engine, tcpChannelRef, configureMsg);
-            case UdpChRef udpChannelRef -> handleUdpConfigureMsg(engine, udpChannelRef, configureMsg);
-        }
-    }
-
-    private void handleTcpServerConfigureMsg(Engine engine, TcpServerChRef ref, WorkerMsg.ConfigureMsg configureMsg) {
-        try(Allocator allocator = engine.newAlloc()) {
-            Loc loc = configureMsg.local();
-            int ipType = loc.ipType() == Loc.IPV4 ? AF_INET : AF_INET6;
-            int socket = NET_BINDINGS.socket(ipType, SOCK_STREAM, IPPROTO_TCP);
-            if(socket < 0) {
-                int err = -socket;
-                throw new NetException("failed to create tcp server socket, err : " + err);
-            }
-            setNonBlocking(socket);
-            Map<String, NetOption> options = configureMsg.options();
-            if(options.get(NetOption.REUSE_ADDR) instanceof NetOption.BoolOption(boolean v)) {
-                setOpt(socket, SOL_SOCKET, SO_REUSEADDR, v ? 1 : 0);
-            }
-            if (options.get(NetOption.TCP_NODELAY) instanceof NetOption.BoolOption(boolean v)) {
-                setOpt(socket, IPPROTO_TCP, TCP_NODELAY, v ? 1 : 0);
-            }
-            if (options.get(NetOption.IPV6_ONLY) instanceof NetOption.BoolOption(boolean v)) {
-                setOpt(socket, IPPROTO_IPV6, IPV6_V6ONLY, v ? 1 : 0);
-            }
-            if (options.get(NetOption.SO_RCVBUF) instanceof NetOption.IntOption(int v)) {
-                setOpt(socket, SOL_SOCKET, SO_RCVBUF, v);
-            }
-            if (options.get(NetOption.SO_SNDBUF) instanceof NetOption.IntOption(int v)) {
-                setOpt(socket, SOL_SOCKET, SO_SNDBUF, v);
-            }
-            long addr = 0L;
-            MemorySegment localAddr = loc.ipAddress();
-            if(localAddr != null) {
-                long localAddrSize = localAddr.byteSize();
-                addr = allocator.alloc(Loc.ADDR_LEN);
-                MemorySegment.copy(localAddr, 0L, MemorySegment.ofAddress(addr), 0L, localAddrSize);
-                NativeSegmentAccess.setByte(addr, localAddrSize, (byte) '\0');
-            }
-            bind(socket, ipType, addr, loc.port());
-            listen(socket, configureMsg.backlog());
-        } catch (RuntimeException e) {
-            logSwallowed("tcp server configure", e);
-            return ;
-        }
-        try {
-            TcpServerNode node = new TcpServerNode(configureMsg);
-            engine.addNode(ref.slot(), node);
-        } catch (Throwable t) {
-            throw new NetError("failed to configure tcp server", t);
-        }
-    }
-
-    private void handleTcpConfigureMsg(Engine engine, TcpChRef ref, WorkerMsg.ConfigureMsg configureMsg) {
-    }
-
-    private void handleUdpConfigureMsg(Engine engine, UdpChRef ref, WorkerMsg.ConfigureMsg configureMsg) {
-    }
-
-    private void handleRefMsg(Engine engine, WorkerMsg.RefMsg refMsg) {
-        switch (refMsg.ref()) {
-            case TcpServerChRef tcpServerChannelRef -> {
-
-            }
-            case TcpChRef tcpChannelRef -> {
-
-            }
-            case UdpChRef udpChannelRef -> {
-
-            }
-        }
-    }
-
-    private void handleShutdownMsg(Engine engine, WorkerMsg.ShutdownMsg shutdownMsg) {
-
-    }
-
-    private static NetException cleanupOnFailure(int socket, String message) {
-        NetException primary = new NetException(message);
-        int r = NET_BINDINGS.closeSocket(socket);
-        if (r < 0) {
-            int err = -r;
-            primary.addSuppressed(new NetException("failed to close socket, err : " + err));
-        }
-        return primary;
-    }
-
-    private static void setNonBlocking(int socket) {
-        int r = NET_BINDINGS.setNonBlocking(socket);
-        if(r < 0) {
-            int err = -r;
-            throw cleanupOnFailure(socket, "failed to set socket as non-blocking, err : " + err);
-        }
-    }
-
-    private static void setOpt(int socket, int level, int opt, int val) {
-        int r = NET_BINDINGS.setSockopt(socket, level, opt, val);
-        if(r < 0) {
-            int err = -r;
-            throw cleanupOnFailure(socket, "failed to set socket opt, err : " + err);
-        }
-    }
-
-    private static void bind(int socket, int type, long addr, int port) {
-        int r = NET_BINDINGS.bind(socket, type, addr, port);
-        if(r < 0) {
-            int err = -r;
-            throw cleanupOnFailure(socket, "failed to bind, err : " + err);
-        }
-    }
-
-    private static void listen(int socket, int backlog) {
-        int r = NET_BINDINGS.listen(socket, backlog);
-        if(r < 0) {
-            int err = -r;
-            throw cleanupOnFailure(socket, "failed to listen, err : " + err);
         }
     }
 }

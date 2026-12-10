@@ -59,9 +59,10 @@ public final class FfmProcessor extends AbstractProcessor {
             facadeSource.addBlock(headBlock(facadeSource));
             facadeSource.addBlock(constructorBlock(facadeSource));
             facadeSource.addBlock(targetMethodBlock(facadeSource, ffmProcessorInfo));
-            facadeSource.addBlock(supportedOSMethodBlock(facadeSource, ffmProcessorInfo));
             facadeSource.addBlock(libNameMethodBlock(facadeSource, ffmProcessorInfo));
             facadeSource.addBlock(dependsOnMethodBlock(facadeSource, ffmProcessorInfo));
+            facadeSource.addBlock(supportedOSMethodBlock(facadeSource, ffmProcessorInfo));
+            facadeSource.addBlock(onLoadMethodBlock(facadeSource, ffmProcessorInfo));
             facadeSource.addBlock(methodNamesMethodBlock(facadeSource, ffmProcessorInfo));
             facadeSource.addBlock(implMethodBlock(facadeSource));
             facadeSource.addBlocks(implClassBlocks(facadeSource, ffmProcessorInfo));
@@ -164,7 +165,7 @@ public final class FfmProcessor extends AbstractProcessor {
                 index++; // no overflow
             }
         }
-        return new FfmProcessorInfo(typeElement, ffm.libraryName(), List.of(ffm.dependsOn()), List.of(ffm.supportedOS()), List.copyOf(ffmDowncallInfos));
+        return new FfmProcessorInfo(typeElement, ffm.libraryName(), List.of(ffm.dependsOn()), List.of(ffm.supportedOS()), ffm.onLoad(), List.copyOf(ffmDowncallInfos));
     }
 
     private GeneratorBlock headBlock(GeneratorSource facadeSource) {
@@ -212,24 +213,6 @@ public final class FfmProcessor extends AbstractProcessor {
                 .newLine();
     }
 
-    private GeneratorBlock supportedOSMethodBlock(GeneratorSource facadeSource, FfmProcessorInfo ffmProcessorInfo) {
-        String overrideClassName = facadeSource.register(Override.class);
-        String listClassName = facadeSource.register(List.class);
-        String osClassName = facadeSource.register(Os.class);
-        String osListValue = ffmProcessorInfo.supportedOS()
-                .stream()
-                .map(o -> osClassName + "." + o.name())
-                .collect(Collectors.joining(", "));
-        return new GeneratorBlock()
-                .addLine("@" + overrideClassName)
-                .addLine("public " + listClassName + "<" + osClassName + "> supportedOS() {")
-                .indent()
-                .addLine("return " + listClassName + ".of(" + osListValue + ");")
-                .unindent()
-                .addLine("}")
-                .newLine();
-    }
-
     private GeneratorBlock libNameMethodBlock(GeneratorSource facadeSource, FfmProcessorInfo ffmProcessorInfo) {
         String overrideClassName = facadeSource.register(Override.class);
         String stringClassName = facadeSource.register(String.class);
@@ -237,7 +220,7 @@ public final class FfmProcessor extends AbstractProcessor {
                 .addLine("@" + overrideClassName)
                 .addLine("public " + stringClassName + " libName() {")
                 .indent()
-                .addLine("return " + AnnoUtil.escapeStrLiteral(ffmProcessorInfo.libraryName()) + ";")
+                .addLine("return " + AnnoUtil.escapeStrLiteral(ffmProcessorInfo.libName()) + ";")
                 .unindent()
                 .addLine("}")
                 .newLine();
@@ -260,6 +243,37 @@ public final class FfmProcessor extends AbstractProcessor {
         }
         return b.unindent()
                 .addLine(");")
+                .unindent()
+                .addLine("}")
+                .newLine();
+    }
+
+    private GeneratorBlock supportedOSMethodBlock(GeneratorSource facadeSource, FfmProcessorInfo ffmProcessorInfo) {
+        String overrideClassName = facadeSource.register(Override.class);
+        String listClassName = facadeSource.register(List.class);
+        String osClassName = facadeSource.register(Os.class);
+        String osListValue = ffmProcessorInfo.supportedOS()
+                .stream()
+                .map(o -> osClassName + "." + o.name())
+                .collect(Collectors.joining(", "));
+        return new GeneratorBlock()
+                .addLine("@" + overrideClassName)
+                .addLine("public " + listClassName + "<" + osClassName + "> supportedOS() {")
+                .indent()
+                .addLine("return " + listClassName + ".of(" + osListValue + ");")
+                .unindent()
+                .addLine("}")
+                .newLine();
+    }
+
+    private GeneratorBlock onLoadMethodBlock(GeneratorSource facadeSource, FfmProcessorInfo ffmProcessorInfo) {
+        String overrideClassName = facadeSource.register(Override.class);
+        String stringClassName = facadeSource.register(String.class);
+        return new GeneratorBlock()
+                .addLine("@" + overrideClassName)
+                .addLine("public " + stringClassName + " onLoad() {")
+                .indent()
+                .addLine("return " + AnnoUtil.escapeStrLiteral(ffmProcessorInfo.onLoad()) + ";")
                 .unindent()
                 .addLine("}")
                 .newLine();
