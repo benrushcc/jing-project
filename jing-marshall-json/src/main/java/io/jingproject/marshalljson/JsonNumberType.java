@@ -12,4 +12,10 @@ package io.jingproject.marshalljson;
  */
 public value record JsonNumberType(byte[] data) implements JsonPrimitiveType {
 
+    public JsonNumberType {
+        if (data == null) {
+            throw new IllegalArgumentException("data must not be null");
+        }
+    }
+
 }

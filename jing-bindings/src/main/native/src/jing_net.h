@@ -9,12 +9,12 @@
 typedef SOCKET JING_SOCKET;
 typedef int JING_SOCKLEN;
 typedef int JING_SIZE;
-#define JING_SETOPT_PTR(ptr) ((const char*)(ptr))
-#define JING_GETOPT_PTR(ptr) ((char*)(ptr))
+#define JING_SETOPT_PTR(ptr) ((const char*) (ptr))
+#define JING_GETOPT_PTR(ptr) ((char*) (ptr))
 #define JING_INVALID_SOCKET INVALID_SOCKET
 #define JING_SOCKET_ERROR SOCKET_ERROR
-#define JING_SOCKET_TO_INT(s) ((int)(intptr_t)(s))
-#define INT_TO_JING_SOCKET(s) ((JING_SOCKET)(intptr_t)(s))
+#define JING_SOCKET_TO_INT(s) ((int) (intptr_t) (s))
+#define INT_TO_JING_SOCKET(s) ((JING_SOCKET) (intptr_t) (s))
 #define JING_NET_ERR WSAGetLastError()
 #define JING_CONN_BLOCK_CODE WSAEWOULDBLOCK
 #define JING_SEND_BLOCK_CODE WSAEWOULDBLOCK
@@ -88,7 +88,8 @@ JING_EXPORT_SYMBOL int jing_socket(int domain, int type, int protocol);
 
 JING_EXPORT_SYMBOL int jing_closesocket(int socket);
 
-JING_EXPORT_SYMBOL int jing_set_sock_opt(int socket, int level, int opt, int val);
+JING_EXPORT_SYMBOL int jing_set_sock_opt(int socket, int level, int opt,
+                                         int val);
 
 JING_EXPORT_SYMBOL int jing_get_err_opt(int socket);
 
@@ -106,10 +107,13 @@ JING_EXPORT_SYMBOL int jing_recv(int socket, char* buf, int len);
 
 JING_EXPORT_SYMBOL int jing_send(int socket, const char* buf, int len);
 
-JING_EXPORT_SYMBOL int jing_recvfrom(int socket, char* buf, int len, jing_addr* addr);
+JING_EXPORT_SYMBOL int jing_shutdown(int socket);
+
+JING_EXPORT_SYMBOL int jing_recvfrom(int socket, char* buf, int len,
+                                     jing_addr* addr);
 
 JING_EXPORT_SYMBOL int jing_sendto(int socket, const char* buf, int len,
-                    const jing_addr* addr);
+                                   const jing_addr* addr);
 
 JING_EXPORT_SYMBOL int jing_uds_len(void);
 

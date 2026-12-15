@@ -8,8 +8,8 @@ import java.util.*;
 
 // explicit-stack node of the serialization state machine, mirroring the json serializer.
 // object and map heads are definite when null entries are written, otherwise they are
-// indefinite because the final entry count is not known without a first pass. a list or
-// array is always definite; a non-list collection is streamed as an indefinite array.
+// indefinite because the final entry count is not known without a first pass. arrays,
+// lists and other collections are always definite.
 public final class CborSerializerNode {
     private static final byte OBJ = (byte) 0;
     private static final byte ARR = (byte) 1;
@@ -21,8 +21,24 @@ public final class CborSerializerNode {
 
     static {
         Map<Class<?>, CborSerializerObjFunc> r = new HashMap<>();
-        r.put(CborValue.class, (o, _, c) -> {
-            c.serializeCborValue((CborValue) o);
+        r.put(CborPrimitiveType.class, (o, _, c) -> {
+            c.serializeCborPrimitiveType((CborPrimitiveType) o);
+            return CborSerializeResult.Continue;
+        });
+        r.put(CborBool.class, (o, _, c) -> {
+            c.serializeCborPrimitiveType((CborBool) o);
+            return CborSerializeResult.Continue;
+        });
+        r.put(CborInteger.class, (o, _, c) -> {
+            c.serializeCborPrimitiveType((CborInteger) o);
+            return CborSerializeResult.Continue;
+        });
+        r.put(CborFloat.class, (o, _, c) -> {
+            c.serializeCborPrimitiveType((CborFloat) o);
+            return CborSerializeResult.Continue;
+        });
+        r.put(CborText.class, (o, _, c) -> {
+            c.serializeCborPrimitiveType((CborText) o);
             return CborSerializeResult.Continue;
         });
         r.put(CborTaggedType.class, (o, _, c) -> {
@@ -30,7 +46,7 @@ public final class CborSerializerNode {
             return CborSerializeResult.Continue;
         });
         r.put(CborBytesType.class, (o, _, c) -> {
-            c.serializeCborBytesType((CborBytesType) o);
+            c.serializeCborPrimitiveType((CborBytesType) o);
             return CborSerializeResult.Continue;
         });
         r.put(CharSequence[].class, (o, _, c) -> {
@@ -181,6 +197,10 @@ public final class CborSerializerNode {
             if (directSerializableFunc != null) {
                 return directSerializableFunc.serialize(o, inf, c);
             }
+            CborSerializeFunc customArrFunc = c.option().customArrFunc(inf.rawType());
+            if (customArrFunc != null) {
+                return customArrFunc.serialize(o, c);
+            }
             c.setObj(o);
             return CborSerializeResult.NewArray;
         };
@@ -217,19 +237,15 @@ public final class CborSerializerNode {
 
     private byte type;
     private boolean written;
-    private boolean indefinite;
     private int index;
     private int size;
     private MarshallFacade fc;
     private Object marshallable;
     private Object[] arr;
     private List<?> list;
-    private Collection<?> col;
     private Iterator<?> colIter;
     private Map<?, ?> map;
     private Iterator<? extends Map.Entry<?, ?>> mapIter;
-    private List<MarshallInfo> infos;
-    private Map.Entry<?, ?>[] mapEntries;
     private CborSerializeFunc func;
 
     private void serializeMarshallKey(MarshallInfo inf, CborSerializerContext c) {
@@ -242,7 +258,7 @@ public final class CborSerializerNode {
         } else if (key instanceof CharSequence charSequence) {
             c.serializeStr(charSequence);
         } else {
-            throw new AssertionError();
+            throw new CborSerializerException("map key must be String or CharSequence");
         }
     }
 
@@ -253,17 +269,14 @@ public final class CborSerializerNode {
     public void initObj(MarshallFacade marshallFacade, Object marshallable) {
         this.type = OBJ;
         this.written = false;
-        this.indefinite = false;
         this.index = 0;
         this.fc = marshallFacade;
         this.marshallable = marshallable;
-        this.infos = null;
     }
 
     public void initArr(Object[] arr, CborSerializeFunc fn) {
         this.type = ARR;
         this.written = false;
-        this.indefinite = false;
         this.index = 0;
         this.size = arr.length;
         this.arr = arr;
@@ -273,9 +286,7 @@ public final class CborSerializerNode {
     public void initCol(Collection<?> col, CborSerializeFunc fn) {
         this.type = COL;
         this.written = false;
-        this.indefinite = false;
-        this.index = 0;
-        this.col = col;
+        this.size = col.size();
         this.colIter = col.iterator();
         this.func = fn;
     }
@@ -283,7 +294,6 @@ public final class CborSerializerNode {
     public void initList(List<?> list, CborSerializeFunc fn) {
         this.type = LIST;
         this.written = false;
-        this.indefinite = false;
         this.index = 0;
         this.size = list.size();
         this.list = list;
@@ -293,11 +303,8 @@ public final class CborSerializerNode {
     public void initMap(Map<?, ?> map, CborSerializeFunc fn) {
         this.type = MAP;
         this.written = false;
-        this.indefinite = false;
-        this.index = 0;
         this.map = map;
         this.mapIter = null;
-        this.mapEntries = null;
         this.func = fn;
     }
 
@@ -308,17 +315,15 @@ public final class CborSerializerNode {
             case COL -> processCol(c);
             case LIST -> processList(c);
             case MAP -> processMap(c);
-            default -> throw new AssertionError();
+            default -> throw new CborSerializerException("unexpected result");
         };
     }
 
     private CborSerializeResult processObj(CborSerializerContext c) {
-        if (infos == null) {
-            infos = fc.marshallInfos();
-        }
+        List<MarshallInfo> infos = fc.marshallInfos();
         if (!written) {
             written = true;
-            if (c.option().serializeNullInObjOrMap()) {
+            if (c.option().serializeNull()) {
                 int fieldCount = 0;
                 for (MarshallInfo inf : infos) {
                     if (!inf.skipSerializing()) {
@@ -329,7 +334,6 @@ public final class CborSerializerNode {
             } else {
                 // null omission may reduce the effective entry count, so the
                 // entry count is unknown and an indefinite map is required
-                indefinite = true;
                 c.writeIndefiniteMapStart();
             }
         }
@@ -350,13 +354,13 @@ public final class CborSerializerNode {
                     case MarshallUtil.LONG_TYPE -> c.serializeLong(fc.readLong(marshallable, inf.index()));
                     case MarshallUtil.FLOAT_TYPE -> c.serializeFloat(fc.readFloat(marshallable, inf.index()));
                     case MarshallUtil.DOUBLE_TYPE -> c.serializeDouble(fc.readDouble(marshallable, inf.index()));
-                    default -> throw new AssertionError();
+                    default -> throw new CborSerializerException("unexpected result");
                 }
                 continue;
             }
             Object fieldValue = fc.readObject(marshallable, inf.index());
             if (fieldValue == null) {
-                if (c.option().serializeNullInObjOrMap()) {
+                if (c.option().serializeNull()) {
                     serializeMarshallKey(inf, c);
                     c.serializeNull();
                 }
@@ -368,9 +372,10 @@ public final class CborSerializerNode {
                 return r;
             }
         }
-        if (indefinite) {
-            c.writeBreak();
+        if (c.option().serializeNull()) {
+            return CborSerializeResult.Finished;
         }
+        c.writeBreak();
         return CborSerializeResult.Finished;
     }
 
@@ -396,7 +401,7 @@ public final class CborSerializerNode {
     private CborSerializeResult processCol(CborSerializerContext c) {
         if (!written) {
             written = true;
-            c.writeIndefiniteArrayStart();
+            c.writeArrayHead(size);
         }
         while (colIter.hasNext()) {
             Object instance = colIter.next();
@@ -409,7 +414,6 @@ public final class CborSerializerNode {
                 return r;
             }
         }
-        c.writeBreak();
         return CborSerializeResult.Finished;
     }
 
@@ -433,52 +437,20 @@ public final class CborSerializerNode {
     }
 
     private CborSerializeResult processMap(CborSerializerContext c) {
-        if (c.option().serializeNullInObjOrMap()) {
-            if (mapEntries == null) {
-                List<Map.Entry<?, ?>> entries = new ArrayList<>(map.size());
-                for (Map.Entry<?, ?> entry : map.entrySet()) {
-                    // null keys are skipped entirely, mirroring the json serializer
-                    if (entry.getKey() != null) {
-                        entries.add(entry);
-                    }
-                }
-                mapEntries = entries.toArray(new Map.Entry<?, ?>[0]);
-            }
-            if (!written) {
-                written = true;
-                c.writeMapHead(mapEntries.length);
-            }
-            while (index < mapEntries.length) {
-                Map.Entry<?, ?> entry = mapEntries[index++];
-                serializeMapKey(entry.getKey(), c);
-                Object value = entry.getValue();
-                if (value == null) {
-                    c.serializeNull();
-                    continue;
-                }
-                CborSerializeResult r = func.serialize(value, c);
-                if (r != CborSerializeResult.Continue) {
-                    return r;
-                }
-            }
-            return CborSerializeResult.Finished;
-        }
         if (!written) {
             written = true;
-            indefinite = true;
+            c.writeMapHead(map.size());
             mapIter = map.entrySet().iterator();
-            c.writeIndefiniteMapStart();
         }
         while (mapIter.hasNext()) {
             Map.Entry<?, ?> entry = mapIter.next();
             Object key = entry.getKey();
             if (key == null) {
-                continue;
+                throw new CborSerializerException("map key must not be null");
             }
             Object value = entry.getValue();
-            // null values are omitted in the default mode, hence the indefinite head
             if (value == null) {
-                continue;
+                throw new CborSerializerException("map value must not be null");
             }
             serializeMapKey(key, c);
             CborSerializeResult r = func.serialize(value, c);
@@ -486,7 +458,6 @@ public final class CborSerializerNode {
                 return r;
             }
         }
-        c.writeBreak();
         return CborSerializeResult.Finished;
     }
 

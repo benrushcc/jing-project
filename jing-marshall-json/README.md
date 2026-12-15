@@ -128,7 +128,7 @@ Built via `JsonSerializerOption.builder()`:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `serializeNullInObjOrMap` | `false` | Whether to include null values in objects/maps. When `false`, null fields are omitted entirely. |
+| `serializeNull` | `false` | Whether to include null values in object fields. When `false`, null fields are omitted entirely. Map keys and values must not be null. |
 | `indentationLevel` | `NONE` | `NONE` (compact), `TWO` (2-space indent), or `FOUR` (4-space indent). |
 | `maxNestedSize` | `64` | Maximum nesting depth for objects, arrays, and maps. |
 | `setTransformerClasses(Class<?>...)` | — | Register custom type transformers for converting non-standard types to/from `JsonPrimitiveType`. |
@@ -269,7 +269,7 @@ For scenarios involving heavy JSON floating-point parsing, jing-marshall-json is
 
 ## Constraints
 
-- Map keys must be `String` or `CharSequence`.
+- Map keys must be `String` or `CharSequence`; null map keys and values are rejected.
 - Primitive arrays (e.g., `int[]`, `double[]`) are supported directly; wrapper arrays (e.g., `Integer[]`) are supported through the marshalling system.
 - Multi-dimensional arrays are not supported, as they are not part of jing-marshall's type system.
 - Generic bean types (e.g., `Result<T>`) are not supported due to generic erasure in jing-marshall.

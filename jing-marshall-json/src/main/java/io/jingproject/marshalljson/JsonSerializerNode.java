@@ -263,7 +263,7 @@ public final class JsonSerializerNode {
             case MarshallUtil.LONG_TYPE -> c.serializeLong(fc.readLong(marshallable, index));
             case MarshallUtil.FLOAT_TYPE -> c.serializeFloat(fc.readFloat(marshallable, index));
             case MarshallUtil.DOUBLE_TYPE -> c.serializeDouble(fc.readDouble(marshallable, index));
-            default -> throw new AssertionError();
+            default -> throw new JsonSerializerException("unexpected result");
         }
     }
 
@@ -275,7 +275,7 @@ public final class JsonSerializerNode {
         } else if (key instanceof CharSequence charSequence) {
             c.serializeEscapedCharSequence(charSequence);
         } else {
-            throw new AssertionError();
+            throw new JsonSerializerException("map key must be String or CharSequence");
         }
         c.append((byte) ':', (byte) ' ');
     }
@@ -338,7 +338,7 @@ public final class JsonSerializerNode {
             case COL -> processCol(c);
             case LIST -> processList(c);
             case MAP -> processMap(c);
-            default -> throw new AssertionError();
+            default -> throw new JsonSerializerException("unexpected result");
         };
     }
 
@@ -359,7 +359,7 @@ public final class JsonSerializerNode {
             }
             Object fieldValue = fc.readObject(marshallable, index);
             if (fieldValue == null) {
-                if (c.option().serializeNullInObjOrMap()) {
+                if (c.option().serializeNull()) {
                     serializeMarshallKey(inf, c);
                     c.serializeNull();
                 }
@@ -448,15 +448,11 @@ public final class JsonSerializerNode {
             Map.Entry<?, ?> entry = mapIter.next();
             Object key = entry.getKey();
             if (key == null) {
-                continue;
+                throw new JsonSerializerException("map key must not be null");
             }
             Object value = entry.getValue();
             if (value == null) {
-                if (c.option().serializeNullInObjOrMap()) {
-                    serializeMapKey(key, c);
-                    c.serializeNull();
-                }
-                continue;
+                throw new JsonSerializerException("map value must not be null");
             }
             serializeMapKey(key, c);
             JsonSerializeResult r = func.serialize(value, indent, c);

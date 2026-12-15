@@ -306,7 +306,8 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
     protected final void ensureCharBufferCapacity(int requiredCapacity) {
         int currentLength = charBuffer.length;
         if(requiredCapacity > currentLength) {
-            char[] newBuffer = new char[Math.addExact(currentLength, currentLength)]; // at least grow CHAR_BUFFER_INITIAL_SIZE
+            int newLength = Math.max(Math.addExact(currentLength, currentLength), requiredCapacity);
+            char[] newBuffer = new char[newLength];
             System.arraycopy(charBuffer, 0, newBuffer, 0, currentLength);
             charBuffer = newBuffer;
         }
@@ -314,12 +315,36 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
 
     protected final void ensureByteBufferCapacity(int requiredCapacity) {
         if(byteBuffer == null) {
-            byteBuffer = new byte[BYTE_BUFFER_INITIAL_SIZE]; // big enough for all primitive types
+            byteBuffer = new byte[Math.max(BYTE_BUFFER_INITIAL_SIZE, requiredCapacity)];
         }else if(requiredCapacity > byteBuffer.length) {
-            byte[] newBuffer = new byte[Math.addExact(byteBuffer.length, byteBuffer.length)]; // at least grow BYTE_BUFFER_INITIAL_SIZE
+            int newLength = Math.max(Math.addExact(byteBuffer.length, byteBuffer.length), requiredCapacity);
+            byte[] newBuffer = new byte[newLength];
             System.arraycopy(byteBuffer, 0, newBuffer, 0, byteBuffer.length);
             byteBuffer = newBuffer;
         }
+    }
+
+    protected final int appendCodePointToByteBuffer(int index, int codePoint) {
+        if (codePoint <= 0x7F) {
+            ensureByteBufferCapacity(index + 1);
+            byteBuffer[index++] = (byte) codePoint;
+        } else if (codePoint <= 0x7FF) {
+            ensureByteBufferCapacity(index + 2);
+            byteBuffer[index++] = (byte) (0xC0 | (codePoint >> 6));
+            byteBuffer[index++] = (byte) (0x80 | (codePoint & 0x3F));
+        } else if (codePoint <= 0xFFFF) {
+            ensureByteBufferCapacity(index + 3);
+            byteBuffer[index++] = (byte) (0xE0 | (codePoint >> 12));
+            byteBuffer[index++] = (byte) (0x80 | ((codePoint >> 6) & 0x3F));
+            byteBuffer[index++] = (byte) (0x80 | (codePoint & 0x3F));
+        } else {
+            ensureByteBufferCapacity(index + 4);
+            byteBuffer[index++] = (byte) (0xF0 | (codePoint >> 18));
+            byteBuffer[index++] = (byte) (0x80 | ((codePoint >> 12) & 0x3F));
+            byteBuffer[index++] = (byte) (0x80 | ((codePoint >> 6) & 0x3F));
+            byteBuffer[index++] = (byte) (0x80 | (codePoint & 0x3F));
+        }
+        return index;
     }
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
@@ -1024,6 +1049,9 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
                     throw new JsonDeserializerException("illegal escaped unicode sequence");
                 }
                 int v = deserializeHexFromHeap();
+                if(v >= 0xDC00 && v <= 0xDFFF) {
+                    throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
+                }
                 charBuffer[index++] = (char) v;
                 if(v >= 0xD800 && v <= 0xDBFF) {
                     if(position > end - 6 || bytes[position++] != '\\' || bytes[position++] != 'u') {
@@ -1088,7 +1116,7 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
             position += rep.len() - 1;
         }
 
-        private void skipAscii(int end, boolean allowUtf) {
+        private void skipNonEscaped(int end, boolean allowUtf) {
             for( ; position <= end - BYTE_SPECIES_LEN; position += BYTE_SPECIES_LEN) {
                 ByteVector byteVector = ByteVector.fromArray(BYTE_SPECIES, bytes, position);
                 int matched = byteVector.compare(allowUtf ? VectorOperators.ULT : VectorOperators.LT, (byte) 0x20)
@@ -1096,6 +1124,13 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
                         .or(byteVector.eq((byte) '"')).firstTrue();
                 if(matched != BYTE_SPECIES_LEN) {
                     position += matched;
+                    return ;
+                }
+            }
+            for (; position < end; position++) {
+                byte b = bytes[position];
+                if (b == (byte) '"' || b == (byte) '\\'
+                        || (allowUtf ? (b & 0xFF) < 0x20 : b < (byte) 0x20)) {
                     return ;
                 }
             }
@@ -1119,6 +1154,8 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
                     if(v2 < 0xDC00 || v2 > 0xDFFF) {
                         throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
                     }
+                } else if(v >= 0xDC00 && v <= 0xDFFF) {
+                    throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
                 }
             } else {
                 byte escaped = ESCAPE_TABLE[i];
@@ -1128,12 +1165,47 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
             }
         }
 
+        private int appendEscapedSequenceToByteBuffer(int index, int end) {
+            if(position >= end) {
+                throw new JsonDeserializerException("eof reached while reading escaped sequence");
+            }
+            int i = bytes[position++] & 0xFF;
+            if(i == 'u') {
+                if(position > end - 4) {
+                    throw new JsonDeserializerException("illegal escaped unicode sequence");
+                }
+                int v = deserializeHexFromHeap();
+                if(v >= 0xD800 && v <= 0xDBFF) {
+                    if(position > end - 6 || bytes[position++] != '\\' || bytes[position++] != 'u') {
+                        throw new JsonDeserializerException("illegal escaped surrogate unicode sequence");
+                    }
+                    int v2 = deserializeHexFromHeap();
+                    if(v2 < 0xDC00 || v2 > 0xDFFF) {
+                        throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
+                    }
+                    int codePoint = 0x10000 + ((v - 0xD800) << 10) + (v2 - 0xDC00);
+                    return appendCodePointToByteBuffer(index, codePoint);
+                }
+                if(v >= 0xDC00 && v <= 0xDFFF) {
+                    throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
+                }
+                return appendCodePointToByteBuffer(index, v);
+            }
+            byte escaped = ESCAPE_TABLE[i];
+            if(escaped == 0) {
+                throw new JsonDeserializerException("illegal escape sequence : " + escaped);
+            }
+            ensureByteBufferCapacity(index + 1);
+            byteBuffer[index++] = escaped;
+            return index;
+        }
+
         @SuppressWarnings("StatementWithEmptyBody")
         @Override
         public void skipString(byte firstByte) {
             checkStrStart(firstByte);
             int end = Math.min(option.maxStringBytes(), bytes.length - position) + position;
-            skipAscii(end, false);
+            skipNonEscaped(end, false);
             while (position < end) {
                 int i = bytes[position++] & 0xFF;
                 if(i == '"') {
@@ -1160,14 +1232,33 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
             checkStrStart(firstByte);
             int start = position;
             int end = Math.min(option.maxStringBytes(), bytes.length - start) + start;
-            skipAscii(end, true);
+            skipNonEscaped(end, true);
             if(position >= end) {
                 throw new JsonDeserializerException("illegal json string, closing quote not found");
             }
             if(bytes[position] == (byte) '"') {
                 return fc.marshallInfoByMappedName(bytes, start, position++);
             }
-            return fc.marshallInfoByMappedName(deserializeString(firstByte));
+            int prefixLength = position - start;
+            int index = prefixLength;
+            if (prefixLength > 0) {
+                ensureByteBufferCapacity(prefixLength);
+                System.arraycopy(bytes, start, byteBuffer, 0, prefixLength);
+            }
+            while (position < end) {
+                int b = bytes[position++] & 0xFF;
+                if (b == '"') {
+                    return fc.marshallInfoByMappedName(byteBuffer, 0, index);
+                } else if (b == '\\') {
+                    index = appendEscapedSequenceToByteBuffer(index, end);
+                } else if (b < 0x20) {
+                    throw new JsonDeserializerException("illegal unescaped ascii control byte : " + b);
+                } else {
+                    ensureByteBufferCapacity(index + 1);
+                    byteBuffer[index++] = (byte) b;
+                }
+            }
+            throw new JsonDeserializerException("illegal json string, closing quote not found");
         }
 
         @Override
@@ -1389,6 +1480,9 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
                     throw new JsonDeserializerException("illegal escaped unicode sequence");
                 }
                 int v = deserializeHexFromSegment();
+                if(v >= 0xDC00 && v <= 0xDFFF) {
+                    throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
+                }
                 charBuffer[index++] = (char) v;
                 if(v >= 0xD800 && v <= 0xDBFF) {
                     if(position > end - 6L || SegmentAccess.getByte(segment, position++) != '\\' || SegmentAccess.getByte(segment, position++) != 'u') {
@@ -1453,7 +1547,7 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
             position += rep.len() - 1;
         }
 
-        private void skipAscii(long end, boolean allowUtf) {
+        private void skipNonEscaped(long end, boolean allowUtf) {
             for( ; position <= end - BYTE_SPECIES_LEN; position += BYTE_SPECIES_LEN) {
                 ByteVector byteVector = ByteVector.fromMemorySegment(BYTE_SPECIES, segment, position, ByteOrder.nativeOrder()); // byteOrder will be ignored
                 int matched = byteVector.compare(allowUtf ? VectorOperators.ULT : VectorOperators.LT, (byte) 0x20)
@@ -1461,6 +1555,13 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
                         .or(byteVector.eq((byte) '"')).firstTrue();
                 if(matched != BYTE_SPECIES_LEN) {
                     position += matched;
+                    return ;
+                }
+            }
+            for (; position < end; position++) {
+                byte b = SegmentAccess.getByte(segment, position);
+                if (b == (byte) '"' || b == (byte) '\\'
+                        || (allowUtf ? (b & 0xFF) < 0x20 : b < (byte) 0x20)) {
                     return ;
                 }
             }
@@ -1477,13 +1578,17 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
                 }
                 int v = deserializeHexFromSegment();
                 if(v >= 0xD800 && v <= 0xDBFF) {
-                    if(position > end - 6L || SegmentAccess.getByte(segment, position++) != '\\' || SegmentAccess.getByte(segment, position++) != 'u') {
+                    if(position > end - 6L
+                            || SegmentAccess.getByte(segment, position++) != '\\'
+                            || SegmentAccess.getByte(segment, position++) != 'u') {
                         throw new JsonDeserializerException("illegal escaped surrogate unicode sequence");
                     }
                     int v2 = deserializeHexFromSegment();
                     if(v2 < 0xDC00 || v2 > 0xDFFF) {
                         throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
                     }
+                } else if(v >= 0xDC00 && v <= 0xDFFF) {
+                    throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
                 }
             } else {
                 byte escaped = ESCAPE_TABLE[i];
@@ -1493,12 +1598,49 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
             }
         }
 
+        private int appendEscapedSequenceToByteBuffer(int index, long end) {
+            if(position >= end) {
+                throw new JsonDeserializerException("eof reached while reading escaped sequence");
+            }
+            int i = SegmentAccess.getByte(segment, position++) & 0xFF;
+            if(i == 'u') {
+                if(position > end - 4L) {
+                    throw new JsonDeserializerException("illegal escaped unicode sequence");
+                }
+                int v = deserializeHexFromSegment();
+                if(v >= 0xD800 && v <= 0xDBFF) {
+                    if(position > end - 6L
+                            || SegmentAccess.getByte(segment, position++) != '\\'
+                            || SegmentAccess.getByte(segment, position++) != 'u') {
+                        throw new JsonDeserializerException("illegal escaped surrogate unicode sequence");
+                    }
+                    int v2 = deserializeHexFromSegment();
+                    if(v2 < 0xDC00 || v2 > 0xDFFF) {
+                        throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
+                    }
+                    int codePoint = 0x10000 + ((v - 0xD800) << 10) + (v2 - 0xDC00);
+                    return appendCodePointToByteBuffer(index, codePoint);
+                }
+                if(v >= 0xDC00 && v <= 0xDFFF) {
+                    throw new JsonDeserializerException("illegal escaped low surrogate unicode sequence");
+                }
+                return appendCodePointToByteBuffer(index, v);
+            }
+            byte escaped = ESCAPE_TABLE[i];
+            if(escaped == 0) {
+                throw new JsonDeserializerException("illegal escape sequence : " + escaped);
+            }
+            ensureByteBufferCapacity(index + 1);
+            byteBuffer[index++] = escaped;
+            return index;
+        }
+
         @SuppressWarnings("StatementWithEmptyBody")
         @Override
         public void skipString(byte firstByte) {
             checkStrStart(firstByte);
             long end = Math.min(option.maxStringBytes(), segment.byteSize() - position) + position;
-            skipAscii(end, false);
+            skipNonEscaped(end, false);
             while (position < end) {
                 int i = SegmentAccess.getByte(segment, position++) & 0xFF;
                 if(i == '"') {
@@ -1525,14 +1667,33 @@ public sealed abstract class JsonDeserializerContext permits JsonDeserializerCon
             checkStrStart(firstByte);
             long start = position;
             long end = Math.min(option.maxStringBytes(), segment.byteSize() - start) + start;
-            skipAscii(end, true);
+            skipNonEscaped(end, true);
             if(position >= end) {
                 throw new JsonDeserializerException("illegal json string, closing quote not found");
             }
             if(SegmentAccess.getByte(segment, position) == (byte) '"') {
                 return fc.marshallInfoByMappedName(segment, start, position++);
             }
-            return fc.marshallInfoByMappedName(deserializeString(firstByte));
+            int prefixLength = Math.toIntExact(position - start);
+            int index = prefixLength;
+            if (prefixLength > 0) {
+                ensureByteBufferCapacity(prefixLength);
+                MemorySegment.copy(segment, ValueLayout.JAVA_BYTE, start, byteBuffer, 0, prefixLength);
+            }
+            while (position < end) {
+                int b = SegmentAccess.getByte(segment, position++) & 0xFF;
+                if (b == '"') {
+                    return fc.marshallInfoByMappedName(byteBuffer, 0, index);
+                } else if (b == '\\') {
+                    index = appendEscapedSequenceToByteBuffer(index, end);
+                } else if (b < 0x20) {
+                    throw new JsonDeserializerException("illegal unescaped ascii control byte : " + b);
+                } else {
+                    ensureByteBufferCapacity(index + 1);
+                    byteBuffer[index++] = (byte) b;
+                }
+            }
+            throw new JsonDeserializerException("illegal json string, closing quote not found");
         }
 
         @Override

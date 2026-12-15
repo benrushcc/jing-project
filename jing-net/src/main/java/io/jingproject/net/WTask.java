@@ -3,37 +3,39 @@ package io.jingproject.net;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 public sealed interface WTask {
-
-    WTask READY = new IoReady();
-
     record IoReady() implements WTask {
-
     }
 
-    record IoErr(int slot, Failure failure) implements WTask {
-
+    record IoInitialized(Ch ch) implements WTask {
     }
 
-    record IoAccept(int slot, int socket) implements WTask {
-
+    record IoAccept(Ch.TsCh ch) implements WTask {
     }
 
-    record IoRecv(int slot, byte[] data) implements WTask {
-
+    record IoRecv(Ch.TcCh ch, byte[] data) implements WTask {
     }
 
-    record IoRecvfrom(int slot, byte[] data, Loc remote) implements WTask {
-
+    record IoUdp(Ch.UCh ch, byte[] data, Loc remote) implements WTask {
     }
 
-    record IoWritable(int slot) implements WTask {
+    record IoInterest(Ch ch, int interest) implements WTask {
+    }
 
+    record IoClosed(Ch ch) implements WTask {
+    }
+
+    record IoErr(Ch ch, int error, Failure.Op op) implements WTask {
+    }
+
+    record WorkerTimeout() implements WTask {
     }
 
     record TsConf(
-            ChRef.TsRef ref,
+            Thread thread,
+            AtomicReference<Conf.Result<ChRef.TsRef>> result,
             Loc local,
             Map<String, NetOption> options,
             Object[] resources,
@@ -41,67 +43,24 @@ public sealed interface WTask {
             Class<? extends NetHandler.TsiHandler> inboundHandler,
             Class<? extends NetHandler.TsoHandler> outboundHandler
     ) implements WTask {
-        public TsConf {
-            if(ref == null) {
-                throw new IllegalArgumentException("ref cannot be null");
-            }
-            if(local == null) {
-                throw new IllegalArgumentException("local cannot be null");
-            }
-            if(options == null) {
-                throw new IllegalArgumentException("options cannot be null");
-            }
-            if(resources == null) {
-                throw new IllegalArgumentException("resources cannot be null");
-            }
-            if(backlog <= 0) {
-                throw new IllegalArgumentException("backlog cannot be less than zero");
-            }
-            if(inboundHandler == null) {
-                throw new IllegalArgumentException("inboundHandler cannot be null");
-            }
-            if(outboundHandler == null) {
-                throw new IllegalArgumentException("outboundHandler cannot be null");
-            }
-        }
     }
 
     record TcConf(
-            ChRef.TcRef ref,
+            Thread thread,
+            AtomicReference<Conf.Result<ChRef.TcRef>> result,
             Loc local,
             Map<String, NetOption> options,
             Object[] resources,
             Loc remote,
+            Duration connectTimeout,
             List<Class<? extends NetHandler.TiHandler>> inboundHandlers,
             List<Class<? extends NetHandler.ToHandler>> outboundHandlers
     ) implements WTask {
-        public TcConf {
-            if(ref == null) {
-                throw new IllegalArgumentException("ref cannot be null");
-            }
-            if(local == null) {
-                throw new IllegalArgumentException("local cannot be null");
-            }
-            if(options == null) {
-                throw new IllegalArgumentException("options cannot be null");
-            }
-            if(resources == null) {
-                throw new IllegalArgumentException("resources cannot be null");
-            }
-            if(remote == null) {
-                throw new IllegalArgumentException("remote cannot be null");
-            }
-            if(inboundHandlers == null || inboundHandlers.isEmpty()) {
-                throw new IllegalArgumentException("inboundHandlers cannot be null or empty");
-            }
-            if(outboundHandlers == null || outboundHandlers.isEmpty()) {
-                throw new IllegalArgumentException("outboundHandlers cannot be null or empty");
-            }
-        }
     }
 
     record UConf(
-            ChRef.URef ref,
+            Thread thread,
+            AtomicReference<Conf.Result<ChRef.URef>> result,
             Loc local,
             Map<String, NetOption> options,
             Object[] resources,
@@ -109,52 +68,29 @@ public sealed interface WTask {
             List<Class<? extends NetHandler.UiHandler>> inboundHandlers,
             List<Class<? extends NetHandler.UoHandler>> outboundHandlers
     ) implements WTask {
-        public UConf {
-            if(ref == null) {
-                throw new IllegalArgumentException("ref cannot be null");
-            }
-            if(local == null) {
-                throw new IllegalArgumentException("local cannot be null");
-            }
-            if(options == null) {
-                throw new IllegalArgumentException("options cannot be null");
-            }
-            if(resources == null) {
-                throw new IllegalArgumentException("resources cannot be null");
-            }
-            if(remote == null) {
-                throw new IllegalArgumentException("remote cannot be null");
-            }
-            if(inboundHandlers == null || inboundHandlers.isEmpty()) {
-                throw new IllegalArgumentException("inboundHandlers cannot be null or empty");
-            }
-            if(outboundHandlers == null || outboundHandlers.isEmpty()) {
-                throw new IllegalArgumentException("outboundHandlers cannot be null or empty");
-            }
-        }
     }
 
-    record Update(ChRef ref, Object oldData, Object newData) implements WTask {
-
+    record HandlerTimeout(NetHandler<?> handler, Object data) implements WTask {
     }
 
-    record Timeout(ChRef ref, Object data, Duration timeout) implements WTask {
-
+    record Update(ChRef ref, Class<? extends NetHandler<?>> type, Object oldData, Object newData) implements WTask {
     }
 
-    record Write(ChRef ref, Object data) implements WTask {
-
+    record Timeout(ChRef ref, Class<? extends NetHandler<?>> type, Object data, Duration timeout) implements WTask {
     }
 
-    record Shutdown(ChRef ref, Duration timeout) implements WTask {
+    record Write(ChRef.TcRef ref, Object data) implements WTask {
+    }
 
+    record UdpWrite(ChRef.URef ref, Object data, Loc remote) implements WTask {
+    }
+
+    record Shutdown(ChRef.TcRef ref, Duration timeout) implements WTask {
     }
 
     record Close(ChRef ref) implements WTask {
-
     }
 
-    record Exit(Duration duration) implements WTask {
-
+    record Exit(Duration timeout) implements WTask {
     }
 }

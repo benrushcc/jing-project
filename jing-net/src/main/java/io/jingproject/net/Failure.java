@@ -16,6 +16,18 @@ public final class Failure {
         this.desc = op.desc();
     }
 
+    public int err() {
+        return err;
+    }
+
+    public Op op() {
+        return op;
+    }
+
+    public String desc() {
+        return desc;
+    }
+
     public enum Op {
         SOCKET("failed to create socket"),
         NON_BLOCK("failed to set socket as non-blocking"),
@@ -23,12 +35,14 @@ public final class Failure {
         BIND("failed to bind"),
         LISTEN("failed to listen"),
         CONNECT("failed to connect"),
+        CONNECT_TIMEOUT("failed to connect before timeout"),
         ACCEPT("failed to accept"),
         RECV("failed to recv"),
         SEND("failed to send"),
         RECVFROM("failed to recv from"),
         SENDTO("failed to send to"),
-        CLOSE_SOCKET("failed to close socket");
+        CLOSE_SOCKET("failed to close socket"),
+        EXIT("system is exiting");
 
         private final String desc;
 

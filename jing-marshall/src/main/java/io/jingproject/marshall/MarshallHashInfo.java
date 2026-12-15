@@ -5,7 +5,6 @@ import io.jingproject.marshall.hash.HashUtil;
 import io.jingproject.marshall.hash.Hasher;
 
 import java.lang.foreign.MemorySegment;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
@@ -21,18 +20,18 @@ public record MarshallHashInfo (
 
     public MarshallHashInfo(List<MarshallInfo> infos, int fieldHasherIndex, int mappedHasherIndex) {
         Hasher fh = HashUtil.hasher(fieldHasherIndex);
-        byte[] fb = HashUtil.compactUtf8Bytes(infos, marshallInfo -> marshallInfo.fieldName().getBytes(StandardCharsets.UTF_8));
+        byte[] fb = HashUtil.compactUtf8Bytes(infos, MarshallInfo::fieldNameUtf8Bytes);
         MemorySegment fs = MemorySegment.ofArray(fb).asReadOnly();
         Hasher mh = HashUtil.hasher(mappedHasherIndex);
-        byte[] mb = HashUtil.compactUtf8Bytes(infos, marshallInfo -> marshallInfo.mappedName().getBytes(StandardCharsets.UTF_8));
+        byte[] mb = HashUtil.compactUtf8Bytes(infos, MarshallInfo::mappedNameUtf8Bytes);
         MemorySegment ms = MemorySegment.ofArray(mb).asReadOnly();
         this(fh, fb, fs, mh, mb, ms);
     }
 
     // for test purpose only
     public MarshallHashInfo(List<MarshallInfo> infos) {
-        int fieldHasherIndex = HashUtil.selectUtf8Hasher(infos, marshallInfo -> marshallInfo.fieldName().getBytes(StandardCharsets.UTF_8));
-        int mappedHasherIndex = HashUtil.selectUtf8Hasher(infos, marshallInfo -> marshallInfo.mappedName().getBytes(StandardCharsets.UTF_8));
+        int fieldHasherIndex = HashUtil.selectUtf8Hasher(infos, MarshallInfo::fieldNameUtf8Bytes);
+        int mappedHasherIndex = HashUtil.selectUtf8Hasher(infos, MarshallInfo::mappedNameUtf8Bytes);
         this(infos, fieldHasherIndex, mappedHasherIndex);
     }
 

@@ -31,6 +31,8 @@ public @interface MarshallAttr {
      * note: this flag is ignored when the annotated field is an enum constant.
      * for enum-typed fields, the decision is based on the annotation on the field itself,
      * not on the individual enum constants, to ensure consistent behavior.
+     * this flag is not allowed on primitive fields.
+     * only reference fields, including enum-typed fields inside a class, may use it.
      */
     boolean skipDeserializing() default false;
 }

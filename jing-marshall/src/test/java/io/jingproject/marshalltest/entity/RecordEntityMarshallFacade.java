@@ -38,6 +38,11 @@ public final class RecordEntityMarshallFacade implements MarshallFacade {
     }
 
     @Override
+    public int deserializableElements() {
+        return 4;
+    }
+
+    @Override
     public List<MarshallInfo> marshallInfos() {
         return MARSHALL_INFOS;
     }

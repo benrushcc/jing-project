@@ -59,6 +59,11 @@ public class ExtendEntityMarshallFacade implements MarshallFacade {
     }
 
     @Override
+    public int deserializableElements() {
+        return 6;
+    }
+
+    @Override
     public List<MarshallInfo> marshallInfos() {
         return MARSHALL_INFOS;
     }

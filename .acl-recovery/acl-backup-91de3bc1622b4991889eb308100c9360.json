@@ -1,0 +1,6 @@
+{
+  "Observed": "D:AI(D;CIID;DT;;;WD)(A;OICIID;0x110156;;;S-1-4-832267719-214257192)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;SY)(A;OICIID;0x1200a9;;;BU)(A;ID;0x1301bf;;;AU)(A;OICIIOID;SDGXGWGR;;;AU)",
+  "Dacl": "D:AI",
+  "Path": "C:\\jing-space\\jing-project\\jing-common\\target\\maven-status\\maven-compiler-plugin\\compile\\default-compile",
+  "Protected": false
+}

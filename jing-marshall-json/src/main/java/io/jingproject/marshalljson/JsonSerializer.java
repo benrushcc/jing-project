@@ -162,6 +162,12 @@ public final class JsonSerializer {
             context.commit();
             return ;
         }
+        JsonSerializeFunc customArrFunc = context.option().customArrFunc(arrType);
+        if (customArrFunc != null) {
+            customArrFunc.serialize(arr, 1, context);
+            context.commit();
+            return;
+        }
         JsonSerializerNode root = new JsonSerializerNode();
         JsonSerializeFunc fn = context.valueSerializeFunc(componentType);
         root.initArr(arr, 1, fn);
@@ -303,7 +309,7 @@ public final class JsonSerializer {
                 r.initMap(map.entrySet().iterator(), nextIndent, fn);
                 yield r;
             }
-            default -> throw new AssertionError();
+            default -> throw new JsonSerializerException("unexpected result");
         };
     }
 }

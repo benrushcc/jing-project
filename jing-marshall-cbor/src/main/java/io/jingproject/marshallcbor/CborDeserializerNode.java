@@ -27,8 +27,24 @@ public final class CborDeserializerNode {
 
     static {
         Map<Class<?>, CborDeserializerObjFunc> r = new HashMap<>();
-        r.put(CborValue.class, (b, _, c) -> {
-            c.setObj(c.deserializeCborValue(b));
+        r.put(CborPrimitiveType.class, (b, _, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
+            return CborDeserializeResult.Continue;
+        });
+        r.put(CborBool.class, (b, _, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
+            return CborDeserializeResult.Continue;
+        });
+        r.put(CborInteger.class, (b, _, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
+            return CborDeserializeResult.Continue;
+        });
+        r.put(CborFloat.class, (b, _, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
+            return CborDeserializeResult.Continue;
+        });
+        r.put(CborText.class, (b, _, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
             return CborDeserializeResult.Continue;
         });
         r.put(CborTaggedType.class, (b, _, c) -> {
@@ -36,7 +52,7 @@ public final class CborDeserializerNode {
             return CborDeserializeResult.Continue;
         });
         r.put(CborBytesType.class, (b, _, c) -> {
-            c.setObj(c.deserializeCborBytesType(b));
+            c.setObj(c.deserializeCborPrimitiveType(b));
             return CborDeserializeResult.Continue;
         });
         CborDeserializerObjFunc strArrFunc = (b, _, c) -> {
@@ -188,6 +204,10 @@ public final class CborDeserializerNode {
             if (directDeserializableFunc != null) {
                 return directDeserializableFunc.deserialize(b, inf, c);
             }
+            CborDeserializeFunc customArrFunc = c.option().customArrFunc(arrType);
+            if (customArrFunc != null) {
+                return customArrFunc.deserialize(b, c);
+            }
             Class<?> componentType = arrType.componentType();
             if (componentType.isEnum()) {
                 c.setObj(c.deserializeEnumArray(componentType, b));
@@ -246,7 +266,6 @@ public final class CborDeserializerNode {
     private int index;
     private int marshallIndex;
     private int dummyIndex;
-    private boolean pendingValueSkipped;
     private Object[] arr;
     private Class<?> componentType;
     private Class<?> elementType;
@@ -264,7 +283,6 @@ public final class CborDeserializerNode {
         this.index = 0;
         this.marshallIndex = 0;
         this.dummyIndex = 0;
-        this.pendingValueSkipped = false;
         int requiredBytes = (fc.totalElements() + 7) >> 3;
         if (bitmap == null || bitmap.length < requiredBytes) {
             bitmap = new byte[Math.max(BITMAP_INITIAL_SIZE, requiredBytes)];
@@ -322,7 +340,7 @@ public final class CborDeserializerNode {
             case MAP -> processMap(hasValue, c);
             case DUMMY_OBJ -> processDummyObj(hasValue, c);
             case DUMMY_COL -> processDummyCol(hasValue, c);
-            default -> throw new AssertionError();
+            default -> throw new CborDeserializerException("unexpected result");
         };
     }
 
@@ -363,21 +381,24 @@ public final class CborDeserializerNode {
     }
 
     private CborDeserializeResult dummyResult(byte firstByte, CborDeserializerContext c) {
-        switch (CborNumberUtil.majorOf(firstByte)) {
-            case CborNumberUtil.TYPE_UNSIGNED, CborNumberUtil.TYPE_NEGATIVE -> c.skipNumber(firstByte);
-            case CborNumberUtil.TYPE_BYTES -> c.skipBytes(firstByte);
-            case CborNumberUtil.TYPE_TEXT -> c.skipString(firstByte);
+        byte b = firstByte;
+        while (CborNumberUtil.majorOf(b) == CborNumberUtil.TYPE_TAG) {
+            b = c.skipTag(b);
+        }
+        switch (CborNumberUtil.majorOf(b)) {
+            case CborNumberUtil.TYPE_UNSIGNED, CborNumberUtil.TYPE_NEGATIVE -> c.skipNumber(b);
+            case CborNumberUtil.TYPE_BYTES -> c.skipBytes(b);
+            case CborNumberUtil.TYPE_TEXT -> c.skipString(b);
             case CborNumberUtil.TYPE_ARRAY -> {
-                c.checkArrayStart(firstByte);
+                c.checkArrayStart(b);
                 return CborDeserializeResult.NewDummyCol;
             }
             case CborNumberUtil.TYPE_MAP -> {
-                c.checkObjStart(firstByte);
+                c.checkObjStart(b);
                 return CborDeserializeResult.NewDummyObj;
             }
-            case CborNumberUtil.TYPE_TAG -> throw new CborDeserializerException("tag not supported");
             case CborNumberUtil.TYPE_SIMPLE -> {
-                int ai = CborNumberUtil.aiOf(firstByte);
+                int ai = CborNumberUtil.aiOf(b);
                 if (ai == 25) {
                     c.advance(2L);
                 } else if (ai == 26) {
@@ -398,24 +419,24 @@ public final class CborDeserializerNode {
     }
 
     private void appendObjValue(Object value) {
+        if (fc.marshallInfos().get(marshallIndex).skipDeserializing()) {
+            return;
+        }
         builder.writeObject(marshallIndex, value);
     }
 
     private void setObjValue(CborDeserializerContext c) {
-        int required = 0;
-        List<MarshallInfo> marshallInfos = fc.marshallInfos();
-        for (MarshallInfo inf : marshallInfos) {
-            if (!inf.skipDeserializing() && (c.option().ensureAllFieldsPresent() || inf.rawType().isPrimitive())) {
-                required++;
-            }
+        int required = c.option().ensureAllFieldsPresent() ? fc.deserializableElements() : fc.primitiveElements();
+        if (index == required) {
+            c.setObj(fc.construct(builder));
+            return;
         }
-        if (index != required) {
-            for (int i = 0; i < fc.totalElements(); i++) {
-                MarshallInfo inf = marshallInfos.get(i);
-                if (!inf.skipDeserializing() && !assignBitmap(i)
-                        && (c.option().ensureAllFieldsPresent() || inf.rawType().isPrimitive())) {
-                    throw new CborDeserializerException("missing field : " + inf.fieldName());
-                }
+        List<MarshallInfo> marshallInfos = fc.marshallInfos();
+        for (int i = 0; i < fc.totalElements(); i++) {
+            MarshallInfo inf = marshallInfos.get(i);
+            if (!inf.skipDeserializing() && !assignBitmap(i)
+                    && (c.option().ensureAllFieldsPresent() || inf.rawType().isPrimitive())) {
+                throw new CborDeserializerException("missing field : " + inf.fieldName());
             }
         }
         c.setObj(fc.construct(builder));
@@ -424,9 +445,7 @@ public final class CborDeserializerNode {
     private CborDeserializeResult processObj(boolean hasValue, CborDeserializerContext c) {
         if (hasValue) {
             Object lastValue = c.obj();
-            if (pendingValueSkipped) {
-                pendingValueSkipped = false;
-            } else if (lastValue != null) {
+            if (lastValue != null) {
                 appendObjValue(lastValue);
             } else {
                 incrementDummyIndex("too many dummy obj elements : ", c);
@@ -456,15 +475,11 @@ public final class CborDeserializerNode {
         }
         int type = inf.type() & MarshallUtil.TYPE_MASK;
         if (type <= MarshallUtil.DOUBLE_TYPE) {
-            if (skip) {
-                skipPrimitiveValue(firstByte, type, c);
-            } else {
-                deserializePrimitiveValue(firstByte, type, c);
-                index++;
-            }
+            deserializePrimitiveValue(firstByte, type, c);
+            index++;
             return CborDeserializeResult.Continue;
         }
-        if (firstByte == (byte) 0xF6 && inf.rawType() != CborValue.class) {
+        if (firstByte == (byte) 0xF6) {
             if (c.option().ensureAllFieldsPresent() && !skip) {
                 index++;
             }
@@ -475,11 +490,7 @@ public final class CborDeserializerNode {
             index++;
         }
         if (r == CborDeserializeResult.Continue) {
-            if (!skip) {
-                appendObjValue(c.obj());
-            }
-        } else {
-            pendingValueSkipped = skip;
+            appendObjValue(c.obj());
         }
         return r;
     }
@@ -509,7 +520,7 @@ public final class CborDeserializerNode {
                 return CborDeserializeResult.Finish;
             }
             byte firstByte = c.getByte();
-            if (firstByte == (byte) 0xF6 && componentType != CborValue.class) {
+            if (firstByte == (byte) 0xF6) {
                 appendArrValue(null, c);
                 consumeEntry();
                 continue;
@@ -541,7 +552,7 @@ public final class CborDeserializerNode {
                 return CborDeserializeResult.Finish;
             }
             byte firstByte = c.getByte();
-            if (firstByte == (byte) 0xF6 && elementType != CborValue.class) {
+            if (firstByte == (byte) 0xF6) {
                 appendColValue(null, c);
                 consumeEntry();
                 continue;
@@ -557,10 +568,15 @@ public final class CborDeserializerNode {
     }
 
     private void appendMapValue(Object value, CborDeserializerContext c) {
+        if (value == null) {
+            throw new CborDeserializerException("map value must not be null");
+        }
         if (map.size() >= c.option().maxMapElements()) {
             throw new CborDeserializerException("too many map elements : " + map.size());
         }
-        map.put(key, value);
+        if (map.put(key, value) != null) {
+            throw new CborDeserializerException("duplicate key : " + key);
+        }
     }
 
     private CborDeserializeResult processMap(boolean hasValue, CborDeserializerContext c) {
@@ -574,10 +590,8 @@ public final class CborDeserializerNode {
             }
             key = c.deserializeString(c.getByte());
             byte firstByte = c.getByte();
-            if (firstByte == (byte) 0xF6 && valueType != CborValue.class) {
-                appendMapValue(null, c);
-                consumeEntry();
-                continue;
+            if (firstByte == (byte) 0xF6) {
+                throw new CborDeserializerException("map value must not be null");
             }
             CborDeserializeResult r = func.deserialize(firstByte, c);
             consumeEntry();
@@ -635,20 +649,7 @@ public final class CborDeserializerNode {
             case MarshallUtil.LONG_TYPE -> builder.writeLong(marshallIndex, c.deserializeLong(firstByte));
             case MarshallUtil.FLOAT_TYPE -> builder.writeFloat(marshallIndex, c.deserializeFloat(firstByte));
             case MarshallUtil.DOUBLE_TYPE -> builder.writeDouble(marshallIndex, c.deserializeDouble(firstByte));
-            default -> throw new AssertionError();
-        }
-    }
-
-    // skip the scalar value of a skipDeserializing primitive field so the wire
-    // stays in sync without touching the builder
-    private void skipPrimitiveValue(byte firstByte, int type, CborDeserializerContext c) {
-        switch (type) {
-            case MarshallUtil.BYTE_TYPE, MarshallUtil.SHORT_TYPE, MarshallUtil.INT_TYPE,
-                    MarshallUtil.LONG_TYPE, MarshallUtil.FLOAT_TYPE, MarshallUtil.DOUBLE_TYPE ->
-                    c.skipNumber(firstByte);
-            case MarshallUtil.BOOLEAN_TYPE -> c.deserializeBoolean(firstByte);
-            case MarshallUtil.CHAR_TYPE -> c.skipString(firstByte);
-            default -> throw new AssertionError();
+            default -> throw new CborDeserializerException("unexpected result");
         }
     }
 

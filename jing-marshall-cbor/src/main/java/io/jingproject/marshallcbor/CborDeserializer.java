@@ -20,49 +20,60 @@ public final class CborDeserializer {
         this.option = option;
     }
 
-    public CborValue deserializeCborValue(ReadBuffer readBuffer) {
-        CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeCborValue(context.getByte()));
-    }
-
     public byte[] deserializeByteArray(ReadBuffer readBuffer) {
         CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeByteArray(context.getByte()));
+        byte[] result = context.deserializeByteArray(context.getTopLevelByte());
+        context.commit();
+        return result;
     }
 
     public boolean[] deserializeBooleanArray(ReadBuffer readBuffer) {
         CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeBooleanArray(context.getByte()));
+        boolean[] result = context.deserializeBooleanArray(context.getTopLevelByte());
+        context.commit();
+        return result;
     }
 
     public short[] deserializeShortArray(ReadBuffer readBuffer) {
         CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeShortArray(context.getByte()));
+        short[] result = context.deserializeShortArray(context.getTopLevelByte());
+        context.commit();
+        return result;
     }
 
     public char[] deserializeCharArray(ReadBuffer readBuffer) {
         CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeCharArray(context.getByte()));
+        char[] result = context.deserializeCharArray(context.getTopLevelByte());
+        context.commit();
+        return result;
     }
 
     public int[] deserializeIntArray(ReadBuffer readBuffer) {
         CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeIntArray(context.getByte()));
+        int[] result = context.deserializeIntArray(context.getTopLevelByte());
+        context.commit();
+        return result;
     }
 
     public long[] deserializeLongArray(ReadBuffer readBuffer) {
         CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeLongArray(context.getByte()));
+        long[] result = context.deserializeLongArray(context.getTopLevelByte());
+        context.commit();
+        return result;
     }
 
     public float[] deserializeFloatArray(ReadBuffer readBuffer) {
         CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeFloatArray(context.getByte()));
+        float[] result = context.deserializeFloatArray(context.getTopLevelByte());
+        context.commit();
+        return result;
     }
 
     public double[] deserializeDoubleArray(ReadBuffer readBuffer) {
         CborDeserializerContext context = newContext(readBuffer);
-        return commit(context, context.deserializeDoubleArray(context.getByte()));
+        double[] result = context.deserializeDoubleArray(context.getTopLevelByte());
+        context.commit();
+        return result;
     }
 
     @SuppressWarnings("unchecked")
@@ -78,7 +89,7 @@ public final class CborDeserializer {
             throw new CborDeserializerException("type not marshallable : " + marshallableType.getName());
         }
         CborDeserializerContext context = newContext(readBuffer);
-        context.checkObjStart(context.getByte());
+        context.checkObjStart(context.getTopLevelByte());
         CborDeserializerNode root = new CborDeserializerNode();
         root.initObj(fc, context.declaredCount());
         return (T) process(root, context);
@@ -100,12 +111,20 @@ public final class CborDeserializer {
             throw new CborDeserializerException("generic component type not supported : " + componentType.getName());
         }
         CborDeserializerContext context = newContext(readBuffer);
-        byte firstByte = context.getByte();
+        byte firstByte = context.getTopLevelByte();
+        Class<?> arrayType = componentType.arrayType();
         CborDeserializeFunc builtinDeserializeArrayFunc =
-                CborDeserializerContext.builtinDeserializeArrayFunc(componentType.arrayType());
+                CborDeserializerContext.builtinDeserializeArrayFunc(arrayType);
         if (builtinDeserializeArrayFunc != null) {
             CborDeserializeResult _ = builtinDeserializeArrayFunc.deserialize(firstByte, context);
-            return commit(context, (T[]) context.obj());
+            context.commit();
+            return (T[]) context.obj();
+        }
+        CborDeserializeFunc customArrFunc = context.option().customArrFunc(arrayType);
+        if (customArrFunc != null) {
+            customArrFunc.deserialize(firstByte, context);
+            context.commit();
+            return (T[]) context.obj();
         }
         context.checkArrayStart(firstByte);
         CborDeserializerNode root = new CborDeserializerNode();
@@ -138,7 +157,7 @@ public final class CborDeserializer {
             throw new CborDeserializerException("supplied collection must not be null");
         }
         CborDeserializerContext context = newContext(readBuffer);
-        context.checkArrayStart(context.getByte());
+        context.checkArrayStart(context.getTopLevelByte());
         CborDeserializeFunc func = context.valueDeserializeFunc(elementType);
         CborDeserializerNode root = new CborDeserializerNode();
         root.initCol(col, elementType, func, context.declaredCount());
@@ -164,6 +183,9 @@ public final class CborDeserializer {
             throw new CborDeserializerException(
                     "primitive type shouldn't be used as parameters : " + valueType.getName());
         }
+        if (valueType.isArray() && valueType.getComponentType().isArray()) {
+            throw new CborDeserializerException("multi dimensional array not supported : " + valueType.getName());
+        }
         if (valueType.getTypeParameters().length > 0) {
             throw new CborDeserializerException("generic value type are not supported : " + valueType.getName());
         }
@@ -172,7 +194,7 @@ public final class CborDeserializer {
             throw new CborDeserializerException("supplied map must not be null");
         }
         CborDeserializerContext context = newContext(readBuffer);
-        context.checkObjStart(context.getByte());
+        context.checkObjStart(context.getTopLevelByte());
         CborDeserializeFunc func = context.valueDeserializeFunc(valueType);
         CborDeserializerNode root = new CborDeserializerNode();
         root.initMap(map, valueType, func, context.declaredCount());
@@ -184,13 +206,6 @@ public final class CborDeserializer {
             throw new CborDeserializerException("readBuffer must not be null");
         }
         return CborDeserializerContext.newContext(option, readBuffer);
-    }
-
-    // commits the advanced read position before returning a top-level value,
-    // so the caller can continue reading from the same buffer
-    private static <T> T commit(CborDeserializerContext context, T value) {
-        context.commit();
-        return value;
     }
 
     private Object process(CborDeserializerNode root, CborDeserializerContext context) {
@@ -273,7 +288,7 @@ public final class CborDeserializer {
                 r.initDummyCol(context.declaredCount());
                 yield r;
             }
-            default -> throw new AssertionError();
+            default -> throw new CborDeserializerException("unexpected result");
         };
     }
 }

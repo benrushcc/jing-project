@@ -34,6 +34,9 @@ import java.util.stream.Collectors;
 
 public final class MarshallProcessor extends AbstractProcessor {
     // guard against jvm's current 65535 fields limitation
+    // 65535 is the jvm field limit; generated lookups often hit method bytecode
+    // or constant pool limits earlier, but those are compile-time failures and
+    // are intentionally not pre-validated here.
     private static final int MAX_CLASS_FIELDS = 65535;
     private TypeMirror objectType;
 
@@ -72,6 +75,7 @@ public final class MarshallProcessor extends AbstractProcessor {
             facadeSource.addBlock(marshallableTypeMethod(facadeSource, info));
             facadeSource.addBlock(marshallInfosMethod(facadeSource));
             facadeSource.addBlock(primitiveElementsMethod(facadeSource, info));
+            facadeSource.addBlock(deserializableElementsMethod(facadeSource, info));
             facadeSource.addBlock(marshallInfoByStringMethod(facadeSource, info, MarshallInfoLookup.FIELD_NAME));
             facadeSource.addBlock(marshallInfoByBinaryMethod(facadeSource, info, MarshallInfoLookup.FIELD_NAME, MarshallInfoAccessMode.HEAP_ACCESS));
             facadeSource.addBlock(marshallInfoByBinaryMethod(facadeSource, info, MarshallInfoLookup.FIELD_NAME, MarshallInfoAccessMode.SEGMENT_ACCESS));
@@ -113,6 +117,7 @@ public final class MarshallProcessor extends AbstractProcessor {
         Types typeUtils = processingEnv.getTypeUtils();
         TypeMirror rootModuleType = elements.getModuleOf(t).asType();
         TypeMirror superType = t.getSuperclass();
+        int fieldCount = 0;
         while (!typeUtils.isSameType(superType, objectType)) {
             Element superElement = typeUtils.asElement(superType);
             Marshallable superTypeAnnotation = superElement.getAnnotation(Marshallable.class);
@@ -123,6 +128,10 @@ public final class MarshallProcessor extends AbstractProcessor {
             if (!typeUtils.isSameType(rootModuleType, superModuleType)) {
                 throw new AnnotationProcessorException("super class must be within the same module : " + superElement.getSimpleName());
             }
+            fieldCount += (int) superElement.getEnclosedElements().stream()
+                    .filter(e -> e.getKind() == ElementKind.FIELD
+                            && !e.getModifiers().contains(Modifier.STATIC))
+                    .count();
             superType = AnnoUtil.castTypeElement(superElement).getSuperclass();
         }
         // must have mandated no-arg constructor
@@ -134,10 +143,7 @@ public final class MarshallProcessor extends AbstractProcessor {
         }
         List<? extends Element> fields = t.getEnclosedElements().stream().filter(e -> e.getKind() == ElementKind.FIELD
                 && !e.getModifiers().contains(Modifier.STATIC)).toList();
-        // fields cannot be empty
-        if (fields.isEmpty()) {
-            throw new AnnotationProcessorException("fields can not be empty : " + t.getQualifiedName());
-        }
+        fieldCount += fields.size();
         fields.forEach(e -> {
             AnnoUtil.checkFieldElementForRegister(e);
             // fields cannot be final
@@ -150,6 +156,9 @@ public final class MarshallProcessor extends AbstractProcessor {
                 throw new AnnotationProcessorException("field can not have more than 2 type args : " + e.getSimpleName());
             }
         });
+        if (fieldCount == 0) {
+            throw new AnnotationProcessorException("fields can not be empty : " + t.getQualifiedName());
+        }
     }
 
     private void checkMarshallableRecordElement(TypeElement t) {
@@ -197,6 +206,10 @@ public final class MarshallProcessor extends AbstractProcessor {
             }
             skipSerializing = attr.skipSerializing();
             skipDeserializing = attr.skipDeserializing();
+            if (skipDeserializing && fieldElement.asType().getKind().isPrimitive()) {
+                throw new AnnotationProcessorException(
+                        "skipDeserializing is not allowed on primitive field : " + fieldName);
+            }
         }
         NamingConvention from = marshallable.from();
         NamingConvention to = marshallable.to();
@@ -237,6 +250,8 @@ public final class MarshallProcessor extends AbstractProcessor {
 
     private List<MarshallFieldInfo> createFieldInfos(List<TypeElement> typeElements) {
         List<MarshallFieldInfo> r = new ArrayList<>();
+        Set<String> fieldNames = new HashSet<>();
+        Set<String> mappedNames = new HashSet<>();
         int marshallIndex = 0;
         int fieldNameIndex = 0;
         int mappedNameIndex = 0;
@@ -252,6 +267,14 @@ public final class MarshallProcessor extends AbstractProcessor {
             for (Element e : te.getEnclosedElements()) {
                 if (e.getKind() == targetKind) {
                     MarshallFieldInfo fi = createMarshallFieldInfo(te, typeIndex, e, marshallIndex, fieldNameIndex, mappedNameIndex);
+                    if (!fieldNames.add(fi.fieldName())) {
+                        throw new AnnotationProcessorException("duplicate field name : " + fi.fieldName()
+                                + " in " + fi.typeElement().getQualifiedName());
+                    }
+                    if (!mappedNames.add(fi.mappedName())) {
+                        throw new AnnotationProcessorException("duplicate mapped name : " + fi.mappedName()
+                                + " in " + fi.typeElement().getQualifiedName());
+                    }
                     marshallIndex = Math.incrementExact(marshallIndex);
                     r.add(fi);
                     fieldNameIndex = Math.addExact(fieldNameIndex, fi.fieldNameUtf8Bytes().length);
@@ -478,6 +501,25 @@ public final class MarshallProcessor extends AbstractProcessor {
                 .addLine("public int primitiveElements() {")
                 .indent()
                 .addLine("return " + primitiveElements + ";")
+                .unindent()
+                .addLine("}")
+                .newLine();
+    }
+
+    private GeneratorBlock deserializableElementsMethod(GeneratorSource facadeSource, MarshallProcessorInfo info) {
+        TypeElement targetElement = info.typeElements().getLast();
+        GeneratorBlock b = new GeneratorBlock();
+        if (targetElement.getKind() == ElementKind.ENUM) {
+            return b;
+        }
+        long deserializableElements = info.fieldInfos().stream()
+                .filter(fieldInfo -> !fieldInfo.skipDeserializing())
+                .count();
+        String overrideClassName = facadeSource.register(Override.class);
+        return b.addLine("@" + overrideClassName)
+                .addLine("public int deserializableElements() {")
+                .indent()
+                .addLine("return " + deserializableElements + ";")
                 .unindent()
                 .addLine("}")
                 .newLine();

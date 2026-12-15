@@ -30,7 +30,7 @@ public enum LogLevel {
 
     public static LogLevel fromString(String s) {
         for (LogLevel v : LogLevel.values()) {
-            if (v.name().equalsIgnoreCase(s)) {
+            if (v.name().equalsFoldCase(s)) {
                 return v;
             }
         }

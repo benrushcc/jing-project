@@ -1,9 +1,10 @@
 package io.jingproject.marshallcbortest.entity;
 
 import io.jingproject.marshall.Marshallable;
-import io.jingproject.marshallcbor.CborValue;
+import io.jingproject.marshallcbor.CborPrimitiveType;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -16,9 +17,10 @@ public final class BeanEntity {
     private String stringValue;
     private EnumEntity enumValue;
     private String[] stringArray;
-    private List<CborValue> cborValueList;
+    private List<CborPrimitiveType> cborPrimitiveList;
     private Map<String, BeanEntity> beanEntityMap;
     private BigDecimal decimalValue;
+    private URI uriValue;
 
     public int intValue() {
         return intValue;
@@ -60,12 +62,12 @@ public final class BeanEntity {
         this.stringArray = stringArray;
     }
 
-    public List<CborValue> cborValueList() {
-        return cborValueList;
+    public List<CborPrimitiveType> cborPrimitiveList() {
+        return cborPrimitiveList;
     }
 
-    public void setCborValueList(List<CborValue> cborValueList) {
-        this.cborValueList = cborValueList;
+    public void setCborPrimitiveList(List<CborPrimitiveType> cborPrimitiveList) {
+        this.cborPrimitiveList = cborPrimitiveList;
     }
 
     public Map<String, BeanEntity> beanEntityMap() {
@@ -84,6 +86,14 @@ public final class BeanEntity {
         this.decimalValue = decimalValue;
     }
 
+    public URI uriValue() {
+        return uriValue;
+    }
+
+    public void setUriValue(URI uriValue) {
+        this.uriValue = uriValue;
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof BeanEntity that &&
@@ -92,14 +102,15 @@ public final class BeanEntity {
                 Objects.equals(stringValue, that.stringValue) &&
                 enumValue == that.enumValue &&
                 Arrays.equals(stringArray, that.stringArray) &&
-                Objects.equals(cborValueList, that.cborValueList) &&
+                Objects.equals(cborPrimitiveList, that.cborPrimitiveList) &&
                 Objects.equals(beanEntityMap, that.beanEntityMap) &&
-                Objects.equals(decimalValue, that.decimalValue);
+                Objects.equals(decimalValue, that.decimalValue) &&
+                Objects.equals(uriValue, that.uriValue);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(intValue, longValue, stringValue, enumValue,
-                Arrays.hashCode(stringArray), cborValueList, beanEntityMap, decimalValue);
+                Arrays.hashCode(stringArray), cborPrimitiveList, beanEntityMap, decimalValue, uriValue);
     }
 }

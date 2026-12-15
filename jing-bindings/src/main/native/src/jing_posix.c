@@ -1,6 +1,7 @@
 #include "jing_common.h"
 
-#if (defined(JING_OS_LINUX) && JING_OS_LINUX) || (defined(JING_OS_MACOS) && JING_OS_MACOS)
+#if (defined(JING_OS_LINUX) && JING_OS_LINUX) ||                               \
+    (defined(JING_OS_MACOS) && JING_OS_MACOS)
 #include "jing_posix.h"
 #include <stdlib.h>
 #include <stdalign.h>
@@ -22,15 +23,15 @@
 
 jing_posix_alloc_ctx* jing_posix_new_alloc_ctx(void) {
 	jing_posix_alloc_ctx* r = malloc(sizeof(jing_posix_alloc_ctx));
-	if(JING_UNLIKELY(r == NULL)) {
+	if (JING_UNLIKELY(r == NULL)) {
 		return NULL;
 	}
 	void** p = malloc(ALLOC_INITIAL_CAPACITY * sizeof(void*));
-	if(JING_UNLIKELY(p == NULL)) {
+	if (JING_UNLIKELY(p == NULL)) {
 		return NULL;
 	}
-	r->ptrs = p;
-	r->count = 0;
+	r->ptrs     = p;
+	r->count    = 0;
 	r->capacity = ALLOC_INITIAL_CAPACITY;
 	return r;
 }
@@ -41,19 +42,19 @@ size_t jing_posix_max_align(void) {
 
 void* jing_posix_alloc(jing_posix_alloc_ctx* ctx, size_t size) {
 	void* r = malloc(size);
-	if(JING_UNLIKELY(r == NULL)) {
+	if (JING_UNLIKELY(r == NULL)) {
 		return NULL;
 	}
-	void** ptrs   = ctx->ptrs;
-	int  count    = ctx->count;
-	int  capacity = ctx->capacity;
-	if(count == capacity) {
-		if(JING_UNLIKELY(capacity > INT_MAX / 2)) {
+	void** ptrs  = ctx->ptrs;
+	int count    = ctx->count;
+	int capacity = ctx->capacity;
+	if (count == capacity) {
+		if (JING_UNLIKELY(capacity > INT_MAX / 2)) {
 			return NULL;
 		}
-		capacity *= 2;   
+		capacity *= 2;
 		ptrs = realloc(ptrs, capacity * sizeof(void*));
-		if(JING_UNLIKELY(ptrs == NULL)) {
+		if (JING_UNLIKELY(ptrs == NULL)) {
 			return NULL;
 		}
 		ctx->ptrs     = ptrs;
@@ -64,21 +65,22 @@ void* jing_posix_alloc(jing_posix_alloc_ctx* ctx, size_t size) {
 	return r;
 }
 
-void* jing_posix_memalign(jing_posix_alloc_ctx* ctx, size_t size, size_t alignment) {
+void* jing_posix_memalign(jing_posix_alloc_ctx* ctx, size_t size,
+                          size_t alignment) {
 	void* p = NULL;
-	if(JING_UNLIKELY(posix_memalign(&p, alignment, size) != 0)) {
+	if (JING_UNLIKELY(posix_memalign(&p, alignment, size) != 0)) {
 		return NULL;
 	}
-	void**  ptrs  = ctx->ptrs;
-	int  count    = ctx->count;
-	int  capacity = ctx->capacity;
-	if(count == capacity) {
-		if(JING_UNLIKELY(capacity > INT_MAX / 2)) {
+	void** ptrs  = ctx->ptrs;
+	int count    = ctx->count;
+	int capacity = ctx->capacity;
+	if (count == capacity) {
+		if (JING_UNLIKELY(capacity > INT_MAX / 2)) {
 			return NULL;
 		}
-		capacity *= 2;   
+		capacity *= 2;
 		ptrs = realloc(ptrs, capacity * sizeof(void*));
-		if(JING_UNLIKELY(ptrs == NULL)) {
+		if (JING_UNLIKELY(ptrs == NULL)) {
 			return NULL;
 		}
 		ctx->ptrs     = ptrs;
@@ -91,7 +93,7 @@ void* jing_posix_memalign(jing_posix_alloc_ctx* ctx, size_t size, size_t alignme
 
 void jing_posix_dealloc(jing_posix_alloc_ctx* ctx) {
 	int count = ctx->count;
-	for(int i = 0; i < count; i++) {
+	for (int i = 0; i < count; i++) {
 		free(ctx->ptrs[i]);
 	}
 	free(ctx->ptrs);
@@ -306,8 +308,8 @@ int jing_posix_socketpair(int domain, int type, jing_fd_pair* p) {
 		return err;
 	}
 	p->fd0 = sv[0];
-    p->fd1 = sv[1];
-    return 0;
+	p->fd1 = sv[1];
+	return 0;
 }
 
 int jing_posix_read_int(int socket) {

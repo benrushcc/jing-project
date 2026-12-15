@@ -1,16 +1,20 @@
 package io.jingproject.marshalljsontest;
 
 import io.jingproject.common.HeapReadBuffer;
+import io.jingproject.common.HeapWriteBuffer;
 import io.jingproject.common.ReadBuffer;
 import io.jingproject.marshalljson.*;
 import io.jingproject.marshalljsontest.entity.BeanEntity;
+import io.jingproject.marshalljsontest.entity.CustomArrayEntity;
 import io.jingproject.marshalljsontest.entity.EnumEntity;
 import io.jingproject.marshalljsontest.entity.RecordEntity;
 import io.jingproject.marshalljsontest.entity.RecursiveEntity;
+import io.jingproject.marshalljsontest.entity.SkipEntity;
 import io.jingproject.marshalljsontest.transformers.BigDecimalTransformer;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -246,6 +250,121 @@ public class JsonDeserializationTest {
         ReadBuffer readBuffer = new HeapReadBuffer(json.getBytes(StandardCharsets.UTF_8));
         Map<String, Boolean> actual = JSON_DESERIALIZER.deserializeMap(String.class, Boolean.class, readBuffer, HashMap::new);
         Assertions.assertEquals(expected, actual);
+    }
+
+    @Test
+    public void testDeserializeSkipField() {
+        String json = "{\"intValue\":1,\"child\":{\"intValue\":7}}";
+        SkipEntity actual = JSON_DESERIALIZER.deserializeMarshallableObject(SkipEntity.class,
+                new HeapReadBuffer(json.getBytes(StandardCharsets.UTF_8)));
+        Assertions.assertEquals(1, actual.intValue());
+        Assertions.assertNull(actual.child());
+
+        JsonDeserializer strict = new JsonDeserializer(
+                JsonDeserializerOption.builder().setEnsureAllFieldsPresent(true).build());
+        actual = strict.deserializeMarshallableObject(SkipEntity.class,
+                new HeapReadBuffer("{\"intValue\":1}".getBytes(StandardCharsets.UTF_8)));
+        Assertions.assertEquals(1, actual.intValue());
+        Assertions.assertNull(actual.child());
+    }
+
+    @Test
+    public void testDeserializeMapConstraints() {
+        JsonDeserializerException ex = Assertions.assertThrows(JsonDeserializerException.class,
+                () -> JSON_DESERIALIZER.deserializeMap(String.class, Integer.class,
+                        new HeapReadBuffer("{\"a\":null}".getBytes(StandardCharsets.UTF_8)), HashMap::new));
+        Assertions.assertEquals("map value must not be null", ex.getMessage());
+
+        ex = Assertions.assertThrows(JsonDeserializerException.class,
+                () -> JSON_DESERIALIZER.deserializeMap(String.class, Integer.class,
+                        new HeapReadBuffer("{\"a\":1,\"a\":2}".getBytes(StandardCharsets.UTF_8)), HashMap::new));
+        Assertions.assertEquals("duplicate key : a", ex.getMessage());
+    }
+
+    @Test
+    public void testDeserializeNullArrayAndCollectionElements() {
+        BeanEntity[] actualArray = JSON_DESERIALIZER.deserializeArray(BeanEntity.class,
+                new HeapReadBuffer("[{\"intValue\":1},null]".getBytes(StandardCharsets.UTF_8)));
+        Assertions.assertEquals(1, actualArray[0].intValue());
+        Assertions.assertNull(actualArray[1]);
+
+        List<Integer> actualList = new ArrayList<>(JSON_DESERIALIZER.deserializeCol(Integer.class,
+                new HeapReadBuffer("[1,null,2]".getBytes(StandardCharsets.UTF_8)), ArrayList::new));
+        Assertions.assertEquals(3, actualList.size());
+        Assertions.assertEquals(1, actualList.get(0));
+        Assertions.assertNull(actualList.get(1));
+        Assertions.assertEquals(2, actualList.get(2));
+    }
+
+    @Test
+    public void testDeserializeEscapedFieldNameWithPrefix() {
+        String json = "{\"int" + '\\' + "u0056alue\":7}";
+        BeanEntity actual = JSON_DESERIALIZER.deserializeMarshallableObject(BeanEntity.class,
+                new HeapReadBuffer(json.getBytes(StandardCharsets.UTF_8)));
+        Assertions.assertEquals(7, actual.intValue());
+    }
+
+    @Test
+    public void testRejectLoneLowSurrogate() {
+        String json = "{\"intValue\":1,\"stringValue\":\"" + '\\' + "uDC00\"}";
+        Assertions.assertThrows(JsonDeserializerException.class,
+                () -> JSON_DESERIALIZER.deserializeMarshallableObject(BeanEntity.class,
+                        new HeapReadBuffer(json.getBytes(StandardCharsets.UTF_8))));
+    }
+
+    @Test
+    public void testCustomTypeArrays() {
+        JsonSerializer serializer = new JsonSerializer(JsonSerializerOption.builder()
+                .setTransformerClasses(BigDecimalTransformer.class).build());
+        JsonDeserializer deserializer = new JsonDeserializer(JsonDeserializerOption.builder()
+                .setTransformerClasses(BigDecimalTransformer.class).build());
+        BigDecimal[] expected = {new BigDecimal("1.50"), null, new BigDecimal("2.25")};
+
+        HeapWriteBuffer writeBuffer = new HeapWriteBuffer(1024);
+        serializer.serializeArray(expected, writeBuffer);
+        BigDecimal[] actual = deserializer.deserializeArray(BigDecimal.class,
+                new HeapReadBuffer(writeBuffer.toByteArray()));
+        Assertions.assertArrayEquals(expected, actual);
+
+        writeBuffer = new HeapWriteBuffer(1024);
+        serializer.serializeArray(new BigDecimal[0], writeBuffer);
+        actual = deserializer.deserializeArray(BigDecimal.class,
+                new HeapReadBuffer(writeBuffer.toByteArray()));
+        Assertions.assertEquals(0, actual.length);
+
+        CustomArrayEntity expectedEntity = new CustomArrayEntity();
+        expectedEntity.setValues(expected);
+        writeBuffer = new HeapWriteBuffer(1024);
+        serializer.serializeMarshallableObject(expectedEntity, writeBuffer);
+        CustomArrayEntity actualEntity = deserializer.deserializeMarshallableObject(CustomArrayEntity.class,
+                new HeapReadBuffer(writeBuffer.toByteArray()));
+        Assertions.assertArrayEquals(expected, actualEntity.values());
+    }
+
+    @Test
+    public void testCustomTypeArraysInCollectionAndMap() {
+        JsonSerializer serializer = new JsonSerializer(JsonSerializerOption.builder()
+                .setTransformerClasses(BigDecimalTransformer.class).build());
+        JsonDeserializer deserializer = new JsonDeserializer(JsonDeserializerOption.builder()
+                .setTransformerClasses(BigDecimalTransformer.class).build());
+        BigDecimal[] values = {new BigDecimal("1.50"), null, new BigDecimal("2.25")};
+
+        List<BigDecimal[]> expectedList = List.of(values, new BigDecimal[]{new BigDecimal("3.00")});
+        HeapWriteBuffer writeBuffer = new HeapWriteBuffer(1024);
+        serializer.serializeCollection(expectedList, BigDecimal[].class, writeBuffer);
+        List<BigDecimal[]> actualList = new ArrayList<>(deserializer.deserializeCol(BigDecimal[].class,
+                new HeapReadBuffer(writeBuffer.toByteArray()), ArrayList::new));
+        Assertions.assertEquals(2, actualList.size());
+        Assertions.assertArrayEquals(values, actualList.get(0));
+        Assertions.assertArrayEquals(new BigDecimal[]{new BigDecimal("3.00")}, actualList.get(1));
+
+        Map<String, BigDecimal[]> expectedMap = new HashMap<>();
+        expectedMap.put("values", values);
+        writeBuffer = new HeapWriteBuffer(1024);
+        serializer.serializeMap(expectedMap, String.class, BigDecimal[].class, writeBuffer);
+        Map<String, BigDecimal[]> actualMap = deserializer.deserializeMap(String.class, BigDecimal[].class,
+                new HeapReadBuffer(writeBuffer.toByteArray()), HashMap::new);
+        Assertions.assertArrayEquals(values, actualMap.get("values"));
     }
 
     @Test

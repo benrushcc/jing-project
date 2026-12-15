@@ -5,11 +5,14 @@ import io.jingproject.marshall.MarshallFacade;
 import io.jingproject.marshall.MarshallInfo;
 import io.jingproject.marshall.Marshalls;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.IntFunction;
 
 // sealed context with a heap and a segment implementation, mirroring the json
@@ -23,6 +26,7 @@ public sealed abstract class CborDeserializerContext permits
         CborDeserializerContext.CborDeserializerHeapContext,
         CborDeserializerContext.CborDeserializerSegmentContext {
     public static final int CHAR_BUFFER_INITIAL_SIZE = 128;
+    private static final long TAG_SELF_DESCRIBE = 55799L;
     protected static final int OBJ_ARR_INITIAL_SIZE = 8;
     protected static final Map<Class<?>, CborDeserializeFunc> BUILTIN_DESERIALIZE_OBJ_FUNC_MAP;
     protected static final Map<Class<?>, CborDeserializeFunc> BUILTIN_DESERIALIZE_ARRAY_FUNC_MAP;
@@ -67,8 +71,24 @@ public sealed abstract class CborDeserializerContext permits
         };
         objFuncMap.put(CharSequence.class, strFunc);
         objFuncMap.put(String.class, strFunc);
-        objFuncMap.put(CborValue.class, (b, c) -> {
-            c.setObj(c.deserializeCborValue(b));
+        objFuncMap.put(CborPrimitiveType.class, (b, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
+            return CborDeserializeResult.Continue;
+        });
+        objFuncMap.put(CborBool.class, (b, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
+            return CborDeserializeResult.Continue;
+        });
+        objFuncMap.put(CborInteger.class, (b, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
+            return CborDeserializeResult.Continue;
+        });
+        objFuncMap.put(CborFloat.class, (b, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
+            return CborDeserializeResult.Continue;
+        });
+        objFuncMap.put(CborText.class, (b, c) -> {
+            c.setObj(c.deserializeCborPrimitiveType(b));
             return CborDeserializeResult.Continue;
         });
         objFuncMap.put(CborTaggedType.class, (b, c) -> {
@@ -76,7 +96,7 @@ public sealed abstract class CborDeserializerContext permits
             return CborDeserializeResult.Continue;
         });
         objFuncMap.put(CborBytesType.class, (b, c) -> {
-            c.setObj(c.deserializeCborBytesType(b));
+            c.setObj(c.deserializeCborPrimitiveType(b));
             return CborDeserializeResult.Continue;
         });
         BUILTIN_DESERIALIZE_OBJ_FUNC_MAP = Map.copyOf(objFuncMap);
@@ -202,6 +222,18 @@ public sealed abstract class CborDeserializerContext permits
     }
 
     public abstract byte getByte();
+
+    public final byte getTopLevelByte() {
+        byte b = getByte();
+        while (CborNumberUtil.majorOf(b) == CborNumberUtil.TYPE_TAG) {
+            long tag = readArgument(CborNumberUtil.aiOf(b));
+            if (tag != TAG_SELF_DESCRIBE) {
+                throw new CborDeserializerException("tag not supported : " + tag);
+            }
+            b = getByte();
+        }
+        return b;
+    }
 
     public abstract void rewind();
 
@@ -411,12 +443,36 @@ public sealed abstract class CborDeserializerContext permits
         }
         long length = readLength(CborNumberUtil.aiOf(firstByte));
         if (length < 0L) {
-            throw new CborDeserializerException("indefinite length not supported");
+            return deserializeIndefiniteString();
         }
         if (length > option.maxStringBytes()) {
             throw new CborDeserializerException("string length exceeds limit : " + length);
         }
         return decodeUtf8(Math.toIntExact(length));
+    }
+
+    private String deserializeIndefiniteString() {
+        StringBuilder builder = new StringBuilder();
+        long total = 0L;
+        for (; ; ) {
+            byte chunkFirst = getByte();
+            if (chunkFirst == (byte) 0xFF) {
+                return builder.toString();
+            }
+            checkInitialByte(chunkFirst);
+            if (CborNumberUtil.majorOf(chunkFirst) != CborNumberUtil.TYPE_TEXT) {
+                throw new CborDeserializerException("mismatched chunk in indefinite text");
+            }
+            long length = readLength(CborNumberUtil.aiOf(chunkFirst));
+            if (length < 0L) {
+                throw new CborDeserializerException("nested indefinite length not supported");
+            }
+            if (total > option.maxStringBytes() - length) {
+                throw new CborDeserializerException("string length exceeds limit : " + (total + length));
+            }
+            total += length;
+            builder.append(decodeUtf8(Math.toIntExact(length)));
+        }
     }
 
     // a byte string (major type 2) with a length head and raw bytes
@@ -427,12 +483,37 @@ public sealed abstract class CborDeserializerContext permits
         }
         long length = readLength(CborNumberUtil.aiOf(firstByte));
         if (length < 0L) {
-            throw new CborDeserializerException("indefinite length not supported");
+            return deserializeIndefiniteBytes();
         }
         if (length > option.maxBytesBytes()) {
             throw new CborDeserializerException("bytes length exceeds limit : " + length);
         }
         return copyBytes(Math.toIntExact(length));
+    }
+
+    private byte[] deserializeIndefiniteBytes() {
+        ByteArrayOutputStream builder = new ByteArrayOutputStream();
+        long total = 0L;
+        for (; ; ) {
+            byte chunkFirst = getByte();
+            if (chunkFirst == (byte) 0xFF) {
+                return builder.toByteArray();
+            }
+            checkInitialByte(chunkFirst);
+            if (CborNumberUtil.majorOf(chunkFirst) != CborNumberUtil.TYPE_BYTES) {
+                throw new CborDeserializerException("mismatched chunk in indefinite bytes");
+            }
+            long length = readLength(CborNumberUtil.aiOf(chunkFirst));
+            if (length < 0L) {
+                throw new CborDeserializerException("nested indefinite length not supported");
+            }
+            if (total > option.maxBytesBytes() - length) {
+                throw new CborDeserializerException("bytes length exceeds limit : " + (total + length));
+            }
+            total += length;
+            byte[] chunk = copyBytes(Math.toIntExact(length));
+            builder.write(chunk, 0, chunk.length);
+        }
     }
 
     public final byte[] deserializeByteArray(byte firstByte) {
@@ -725,54 +806,32 @@ public sealed abstract class CborDeserializerContext permits
         return deserializeObjArray(CborDeserializerContext::deserializeString, String[]::new);
     }
 
+    public final CborPrimitiveType[] deserializeCborPrimitiveTypeArray(byte firstByte) {
+        checkArrayStart(firstByte);
+        return deserializeObjArray(CborDeserializerContext::deserializeCborPrimitiveType,
+                CborPrimitiveType[]::new);
+    }
+
+    public final CborTaggedType[] deserializeCborTaggedTypeArray(byte firstByte) {
+        checkArrayStart(firstByte);
+        return deserializeObjArray(CborDeserializerContext::deserializeCborTaggedType,
+                CborTaggedType[]::new);
+    }
+
     public final CborBytesType deserializeCborBytesType(byte firstByte) {
         return new CborBytesType(deserializeBytes(firstByte));
     }
 
     public final CborTaggedType deserializeCborTaggedType(byte firstByte) {
-        CborValue value = deserializeCborValue(firstByte);
-        if (value instanceof CborTaggedType taggedType) {
-            return taggedType;
+        if (CborNumberUtil.majorOf(firstByte) != CborNumberUtil.TYPE_TAG) {
+            throw new CborDeserializerException("not a tagged type : " + firstByte);
         }
-        throw new CborDeserializerException("not a tagged type : " + firstByte);
+        long tag = readArgument(CborNumberUtil.aiOf(firstByte));
+        byte next = getByte();
+        return new CborTaggedType(tag, deserializeCborPrimitiveType(next));
     }
 
-    // decodes a complete value tree without recursion: every container pushes a
-    // frame, and a completed child bubbles up until a parent frame is satisfied
-    public final CborValue deserializeCborValue(byte firstByte) {
-        Deque<CborValueFrame> frames = new ArrayDeque<>();
-        CborValue value = startCborValue(firstByte, frames);
-        for (; ; ) {
-            if (value != null) {
-                for (; ; ) {
-                    if (frames.isEmpty()) {
-                        return value;
-                    }
-                    CborValueFrame frame = frames.peek();
-                    CborValue completed = frame.accept(value);
-                    if (completed == null) {
-                        break;
-                    }
-                    frames.pop();
-                    value = completed;
-                }
-            }
-            CborValueFrame frame = frames.peek();
-            if (frame.indefinite() && frame.atElementStart()) {
-                byte b = getByte();
-                if (b == (byte) 0xFF) {
-                    frames.pop();
-                    value = frame.finish();
-                    continue;
-                }
-                rewind();
-            }
-            byte b = getByte();
-            value = startCborValue(b, frames);
-        }
-    }
-
-    private CborValue startCborValue(byte firstByte, Deque<CborValueFrame> frames) {
+    public final CborPrimitiveType deserializeCborPrimitiveType(byte firstByte) {
         int major = CborNumberUtil.majorOf(firstByte);
         if (major == CborNumberUtil.TYPE_UNSIGNED || major == CborNumberUtil.TYPE_NEGATIVE) {
             return new CborInteger(deserializeLong(firstByte));
@@ -783,35 +842,10 @@ public sealed abstract class CborDeserializerContext permits
         if (major == CborNumberUtil.TYPE_TEXT) {
             return new CborText(deserializeString(firstByte));
         }
-        if (major == CborNumberUtil.TYPE_ARRAY) {
-            checkArrayStart(firstByte);
-            int arrayCount = count;
-            if (arrayCount == 0) {
-                return new CborArray(List.of());
-            }
-            pushFrame(frames, new CborArrayFrame(arrayCount, option.maxArrayElements()));
-            return null;
-        }
-        if (major == CborNumberUtil.TYPE_MAP) {
-            checkObjStart(firstByte);
-            int mapCount = count;
-            if (mapCount == 0) {
-                return new CborMap(List.of());
-            }
-            pushFrame(frames, new CborMapFrame(mapCount, option.maxMapElements()));
-            return null;
-        }
-        if (major == CborNumberUtil.TYPE_TAG) {
-            pushFrame(frames, new CborTagFrame(readArgument(CborNumberUtil.aiOf(firstByte))));
-            return null;
-        }
         if (major == CborNumberUtil.TYPE_SIMPLE) {
             int ai = CborNumberUtil.aiOf(firstByte);
             if (ai == 20 || ai == 21) {
                 return new CborBool(ai == 21);
-            }
-            if (ai == 22) {
-                return new CborNull();
             }
             if (ai == 25) {
                 return new CborFloat(readShortRaw() & 0xFFFFL, CborFloatWidth.HALF);
@@ -824,142 +858,6 @@ public sealed abstract class CborDeserializerContext permits
             }
         }
         throw new CborDeserializerException("unsupported or illegal initial byte");
-    }
-
-    private void pushFrame(Deque<CborValueFrame> frames, CborValueFrame frame) {
-        if (frames.size() >= option.maxNestedSize()) {
-            throw new CborDeserializerException("exceeded maximum nested size : " + option.maxNestedSize());
-        }
-        frames.push(frame);
-    }
-
-    private abstract static class CborValueFrame {
-        abstract boolean indefinite();
-
-        abstract boolean atElementStart();
-
-        abstract CborValue accept(CborValue value);
-
-        abstract CborValue finish();
-    }
-
-    private static final class CborArrayFrame extends CborValueFrame {
-        private final List<CborValue> elements = new ArrayList<>();
-        private final int maxElements;
-        private int remaining;
-
-        CborArrayFrame(int remaining, int maxElements) {
-            this.remaining = remaining;
-            this.maxElements = maxElements;
-        }
-
-        @Override
-        boolean indefinite() {
-            return remaining < 0;
-        }
-
-        @Override
-        boolean atElementStart() {
-            return true;
-        }
-
-        @Override
-        CborValue accept(CborValue value) {
-            elements.add(value);
-            if (elements.size() > maxElements) {
-                throw new CborDeserializerException("too many array elements : " + elements.size());
-            }
-            if (remaining > 0) {
-                remaining--;
-                if (remaining == 0) {
-                    return new CborArray(elements);
-                }
-            }
-            return null;
-        }
-
-        @Override
-        CborValue finish() {
-            return new CborArray(elements);
-        }
-    }
-
-    private static final class CborMapFrame extends CborValueFrame {
-        private final List<CborMapEntry> entries = new ArrayList<>();
-        private final int maxEntries;
-        private int remaining;
-        private CborValue key;
-        private boolean expectingKey = true;
-
-        CborMapFrame(int remaining, int maxEntries) {
-            this.remaining = remaining;
-            this.maxEntries = maxEntries;
-        }
-
-        @Override
-        boolean indefinite() {
-            return remaining < 0;
-        }
-
-        @Override
-        boolean atElementStart() {
-            return expectingKey;
-        }
-
-        @Override
-        CborValue accept(CborValue value) {
-            if (expectingKey) {
-                key = value;
-                expectingKey = false;
-                return null;
-            }
-            entries.add(new CborMapEntry(key, value));
-            key = null;
-            expectingKey = true;
-            if (entries.size() > maxEntries) {
-                throw new CborDeserializerException("too many map elements : " + entries.size());
-            }
-            if (remaining > 0) {
-                remaining--;
-                if (remaining == 0) {
-                    return new CborMap(entries);
-                }
-            }
-            return null;
-        }
-
-        @Override
-        CborValue finish() {
-            return new CborMap(entries);
-        }
-    }
-
-    private static final class CborTagFrame extends CborValueFrame {
-        private final long tag;
-
-        CborTagFrame(long tag) {
-            this.tag = tag;
-        }
-
-        @Override
-        boolean indefinite() {
-            return false;
-        }
-
-        @Override
-        boolean atElementStart() {
-            return true;
-        }
-
-        @Override
-        CborValue accept(CborValue value) {
-            return new CborTaggedType(tag, value);
-        }
-
-        @Override
-        CborValue finish() {
-            throw new AssertionError();
-        }
     }
 
     public final void skipNumber(byte firstByte) {
@@ -993,7 +891,8 @@ public sealed abstract class CborDeserializerContext permits
         }
         long length = readLength(CborNumberUtil.aiOf(firstByte));
         if (length < 0L) {
-            throw new CborDeserializerException("indefinite length not supported");
+            skipIndefiniteString();
+            return;
         }
         if (length > option.maxStringBytes()) {
             throw new CborDeserializerException("string length exceeds limit : " + length);
@@ -1005,6 +904,41 @@ public sealed abstract class CborDeserializerContext permits
         advance(intLength);
     }
 
+    private void skipIndefiniteString() {
+        long total = 0L;
+        for (; ; ) {
+            byte chunkFirst = getByte();
+            if (chunkFirst == (byte) 0xFF) {
+                return;
+            }
+            checkInitialByte(chunkFirst);
+            if (CborNumberUtil.majorOf(chunkFirst) != CborNumberUtil.TYPE_TEXT) {
+                throw new CborDeserializerException("mismatched chunk in indefinite text");
+            }
+            long length = readLength(CborNumberUtil.aiOf(chunkFirst));
+            if (length < 0L) {
+                throw new CborDeserializerException("nested indefinite length not supported");
+            }
+            if (total > option.maxStringBytes() - length) {
+                throw new CborDeserializerException("string length exceeds limit : " + (total + length));
+            }
+            total += length;
+            int intLength = Math.toIntExact(length);
+            if (!validateUtf8(intLength)) {
+                throw new CborDeserializerException("not valid utf-8 content");
+            }
+            advance(intLength);
+        }
+    }
+
+    public final byte skipTag(byte firstByte) {
+        if (CborNumberUtil.majorOf(firstByte) != CborNumberUtil.TYPE_TAG) {
+            throw new CborDeserializerException("not a tag start : " + firstByte);
+        }
+        readArgument(CborNumberUtil.aiOf(firstByte));
+        return getByte();
+    }
+
     public final void skipBytes(byte firstByte) {
         checkInitialByte(firstByte);
         if (CborNumberUtil.majorOf(firstByte) != CborNumberUtil.TYPE_BYTES) {
@@ -1012,12 +946,36 @@ public sealed abstract class CborDeserializerContext permits
         }
         long length = readLength(CborNumberUtil.aiOf(firstByte));
         if (length < 0L) {
-            throw new CborDeserializerException("indefinite length not supported");
+            skipIndefiniteBytes();
+            return;
         }
         if (length > option.maxBytesBytes()) {
             throw new CborDeserializerException("bytes length exceeds limit : " + length);
         }
         advance(length);
+    }
+
+    private void skipIndefiniteBytes() {
+        long total = 0L;
+        for (; ; ) {
+            byte chunkFirst = getByte();
+            if (chunkFirst == (byte) 0xFF) {
+                return;
+            }
+            checkInitialByte(chunkFirst);
+            if (CborNumberUtil.majorOf(chunkFirst) != CborNumberUtil.TYPE_BYTES) {
+                throw new CborDeserializerException("mismatched chunk in indefinite bytes");
+            }
+            long length = readLength(CborNumberUtil.aiOf(chunkFirst));
+            if (length < 0L) {
+                throw new CborDeserializerException("nested indefinite length not supported");
+            }
+            if (total > option.maxBytesBytes() - length) {
+                throw new CborDeserializerException("bytes length exceeds limit : " + (total + length));
+            }
+            total += length;
+            advance(length);
+        }
     }
 
     // a mapped name is hashed and compared against the raw bytes directly, so
@@ -1030,7 +988,7 @@ public sealed abstract class CborDeserializerContext permits
         }
         long length = readLength(CborNumberUtil.aiOf(firstByte));
         if (length < 0L) {
-            throw new CborDeserializerException("indefinite length not supported");
+            return fc.marshallInfoByMappedName(deserializeIndefiniteString());
         }
         if (length > option.maxStringBytes()) {
             throw new CborDeserializerException("string length exceeds limit : " + length);
@@ -1079,6 +1037,10 @@ public sealed abstract class CborDeserializerContext permits
             CborDeserializeFunc builtinDeserializeArrFunc = builtinDeserializeArrayFunc(rawType);
             if (builtinDeserializeArrFunc != null) {
                 return builtinDeserializeArrFunc;
+            }
+            CborDeserializeFunc customArrFunc = option.customArrFunc(rawType);
+            if (customArrFunc != null) {
+                return customArrFunc;
             }
             Class<?> componentType = rawType.componentType();
             if (componentType.isEnum()) {
@@ -1165,7 +1127,7 @@ public sealed abstract class CborDeserializerContext permits
             if (length == 0) {
                 return "";
             }
-            if (!CborUtf8Validator.validateHeap(bytes, position, position + length)) {
+            if (!Utf8Validator.validateHeap(bytes, position, position + length)) {
                 throw new CborDeserializerException("not valid utf-8 content");
             }
             String r = new String(bytes, position, length, StandardCharsets.UTF_8);
@@ -1176,14 +1138,14 @@ public sealed abstract class CborDeserializerContext permits
         @Override
         public boolean validateUtf8(int length) {
             checkLength(length);
-            return CborUtf8Validator.validateHeap(bytes, position, position + length);
+            return Utf8Validator.validateHeap(bytes, position, position + length);
         }
 
         @Override
         public MarshallInfo lookupMappedName(MarshallFacade fc, int length) {
             checkLength(length);
             MarshallInfo r = fc.marshallInfoByMappedName(bytes, position, position + length);
-            if (r == null && !CborUtf8Validator.validateHeap(bytes, position, position + length)) {
+            if (r == null && !Utf8Validator.validateHeap(bytes, position, position + length)) {
                 throw new CborDeserializerException("not valid utf-8 content");
             }
             position += length;
@@ -1273,11 +1235,11 @@ public sealed abstract class CborDeserializerContext permits
             if (length == 0) {
                 return "";
             }
-            if (!CborUtf8Validator.validateSegment(segment, position, position + length)) {
+            if (!Utf8Validator.validateSegment(segment, position, position + length)) {
                 throw new CborDeserializerException("not valid utf-8 content");
             }
             if (charBuffer == null) {
-                charBuffer = new char[Math.max(length, option.charBufferSize())];
+                charBuffer = new char[Math.max(length, CHAR_BUFFER_INITIAL_SIZE)];
             } else if (length > charBuffer.length) {
                 charBuffer = new char[Math.max(length, Math.addExact(charBuffer.length, charBuffer.length))];
             }
@@ -1309,14 +1271,14 @@ public sealed abstract class CborDeserializerContext permits
         @Override
         public boolean validateUtf8(int length) {
             checkLength(length);
-            return CborUtf8Validator.validateSegment(segment, position, position + length);
+            return Utf8Validator.validateSegment(segment, position, position + length);
         }
 
         @Override
         public MarshallInfo lookupMappedName(MarshallFacade fc, int length) {
             checkLength(length);
             MarshallInfo r = fc.marshallInfoByMappedName(segment, position, position + length);
-            if (r == null && !CborUtf8Validator.validateSegment(segment, position, position + length)) {
+            if (r == null && !Utf8Validator.validateSegment(segment, position, position + length)) {
                 throw new CborDeserializerException("not valid utf-8 content");
             }
             position += length;

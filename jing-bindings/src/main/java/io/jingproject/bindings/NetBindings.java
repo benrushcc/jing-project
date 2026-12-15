@@ -86,6 +86,9 @@ public interface NetBindings {
     @Downcall(methodName = "jing_send", critical = true)
     int send(int socket, long buf, int len);
 
+    @Downcall(methodName = "jing_shutdown", critical = true)
+    int shutdown(int socket);
+
     @Downcall(methodName = "jing_recvfrom", critical = true)
     int recvfrom(int socket, long buf, int len, long addr);
 

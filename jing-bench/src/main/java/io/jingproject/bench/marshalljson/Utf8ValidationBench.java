@@ -1,7 +1,7 @@
 package io.jingproject.bench.marshalljson;
 
 import io.jingproject.bench.AbstractBench;
-import io.jingproject.marshalljson.Utf8Validator;
+import io.jingproject.common.Utf8Validator;
 import org.openjdk.jmh.annotations.*;
 import org.openjdk.jmh.infra.Blackhole;
 
@@ -22,8 +22,8 @@ import java.util.concurrent.ThreadLocalRandom;
 //@Fork(value = 1, jvmArgsAppend = {
 //        "-Xbatch",
 //        "-XX:-TieredCompilation",
-//        "-XX:CompileCommand=print,io.jingproject.marshalljson.Utf8Validator::validateHeap",
-//        "-XX:CompileCommand=option,io.jingproject.marshalljson.Utf8Validator::validateHeap,PrintInlining",
+//        "-XX:CompileCommand=print,io.jingproject.common.Utf8Validator::validateHeap",
+//        "-XX:CompileCommand=option,io.jingproject.common.Utf8Validator::validateHeap,PrintInlining",
 //        "-XX:+UnlockDiagnosticVMOptions",
 //        "-XX:PrintAssemblyOptions=intel",
 //})

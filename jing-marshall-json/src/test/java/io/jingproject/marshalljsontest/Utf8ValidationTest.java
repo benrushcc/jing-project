@@ -1,7 +1,7 @@
 package io.jingproject.marshalljsontest;
 
 import io.jingproject.common.ArrayAccess;
-import io.jingproject.marshalljson.Utf8Validator;
+import io.jingproject.common.Utf8Validator;
 import jdk.incubator.vector.ByteVector;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;

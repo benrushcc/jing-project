@@ -13,15 +13,15 @@ public final class JsonSerializerOption {
 
     private final Map<Class<?>, JsonSerializeFunc> customFuncMap;
     private final Map<Class<?>, JsonSerializeFunc> customArrFuncMap;
-    private final boolean serializeNullInObjOrMap;
+    private final boolean serializeNull;
     private final JsonIndentationLevel jsonIndentationLevel;
     private final int maxNestedSize;
 
-    private JsonSerializerOption(Map<Class<?>, JsonSerializeFunc> customFuncMap, Map<Class<?>, JsonSerializeFunc> customArrFuncMap, boolean serializeNullInObjOrMap,
+    private JsonSerializerOption(Map<Class<?>, JsonSerializeFunc> customFuncMap, Map<Class<?>, JsonSerializeFunc> customArrFuncMap, boolean serializeNull,
                                  JsonIndentationLevel jsonIndentationLevel, int maxNestedSize) {
         this.customFuncMap = customFuncMap;
         this.customArrFuncMap = customArrFuncMap;
-        this.serializeNullInObjOrMap = serializeNullInObjOrMap;
+        this.serializeNull = serializeNull;
         this.jsonIndentationLevel = jsonIndentationLevel;
         this.maxNestedSize = maxNestedSize;
     }
@@ -34,16 +34,16 @@ public final class JsonSerializerOption {
         return new Builder();
     }
 
-    public JsonSerializeFunc customFunc(Class<?> clazz) {
-        return customFuncMap.get(clazz);
+    public JsonSerializeFunc customFunc(Class<?> type) {
+        return customFuncMap.get(type);
     }
 
-    public JsonSerializeFunc customArrFunc(Class<?> clazz) {
-        return customArrFuncMap.get(clazz);
+    public JsonSerializeFunc customArrFunc(Class<?> arrType) {
+        return customArrFuncMap.get(arrType);
     }
 
-    public boolean serializeNullInObjOrMap() {
-        return serializeNullInObjOrMap;
+    public boolean serializeNull() {
+        return serializeNull;
     }
 
     public JsonIndentationLevel indentationLevel() {
@@ -56,54 +56,54 @@ public final class JsonSerializerOption {
 
     public static class Builder {
         private final List<MarshallTransformerFacade> tfcs = new ArrayList<>();
-        private boolean serializeNullInObjOrMap = false;
+        private boolean serializeNull = false;
         private JsonIndentationLevel jsonIndentationLevel = JsonIndentationLevel.NONE;
         private int maxNestedSize = 64;
 
         public Builder setTransformerClasses(Class<?>... transformerClasses) {
             if (transformerClasses == null || transformerClasses.length == 0) {
-                throw new IllegalArgumentException("transformers must not be null or empty");
+                throw new JsonSerializerException("transformers must not be null or empty");
             }
             for (Class<?> c : transformerClasses) {
                 if (c == null) {
-                    throw new IllegalArgumentException("transformer must not be null");
+                    throw new JsonSerializerException("transformer must not be null");
                 }
                 MarshallTransformerFacade tfc = Marshalls.marshallTransformerFacade(c);
                 if (tfc == null) {
-                    throw new IllegalArgumentException("transformer not found : " + c.getName());
+                    throw new JsonSerializerException("transformer not found : " + c.getName());
                 }
                 Class<?> customType = tfc.customType();
                 for (MarshallTransformerFacade m : tfcs) {
                     if(m.customType().equals(customType)) {
-                        throw new IllegalArgumentException("custom type already exists : " + customType.getName());
+                        throw new JsonSerializerException("custom type already exists : " + customType.getName());
                     }
                 }
                 // primitive types are not supported in generics, array types are not supported in transformers, so we don't need to double-check them
                 if (JsonSerializerContext.builtinSerializeObjFunc(customType) != null) {
-                    throw new IllegalArgumentException("cannot override builtin type : " + customType.getName());
+                    throw new JsonSerializerException("cannot override builtin type : " + customType.getName());
                 }
                 // custom type has value semantics, which is feasible for enums, but absolutely not for marshallable beans
                 if(Marshalls.beanMarshallFacade(customType) != null) {
-                    throw new IllegalArgumentException("custom type can not be marshallable : " + customType.getName());
+                    throw new JsonSerializerException("custom type can not be marshallable : " + customType.getName());
                 }
                 // builtin type must be an implementation class of JsonPrimitiveType
                 Class<?> builtinType = tfc.builtinType();
                 if (!JsonPrimitiveType.class.isAssignableFrom(builtinType)) {
-                    throw new IllegalArgumentException("builtinType not implementing JsonPrimitiveType interface : " + builtinType.getName());
+                    throw new JsonSerializerException("builtinType not implementing JsonPrimitiveType interface : " + builtinType.getName());
                 }
                 tfcs.add(tfc);
             }
             return this;
         }
 
-        public Builder setSerializeNullInObjOrMap(boolean serializeNullInObjOrMap) {
-            this.serializeNullInObjOrMap = serializeNullInObjOrMap;
+        public Builder setSerializeNull(boolean serializeNull) {
+            this.serializeNull = serializeNull;
             return this;
         }
 
         public Builder setIndentationLevel(JsonIndentationLevel jsonIndentationLevel) {
             if (jsonIndentationLevel == null) {
-                throw new IllegalArgumentException("jsonIndentationLevel must not be null");
+                throw new JsonSerializerException("jsonIndentationLevel must not be null");
             }
             this.jsonIndentationLevel = jsonIndentationLevel;
             return this;
@@ -111,7 +111,7 @@ public final class JsonSerializerOption {
 
         public Builder setMaxNestedSize(int maxNestedSize) {
             if (maxNestedSize < JsonSerializer.INITIAL_SIZE || maxNestedSize > JsonSerializer.MAX_SIZE) {
-                throw new IllegalArgumentException("maxNestedSize out of range : " + maxNestedSize);
+                throw new JsonSerializerException("maxNestedSize out of range : " + maxNestedSize);
             }
             this.maxNestedSize = maxNestedSize;
             return this;
@@ -140,7 +140,7 @@ public final class JsonSerializerOption {
                     return JsonSerializeResult.Continue;
                 };
             } else {
-                throw new AssertionError("unknown builtin type : " + builtinType.getName());
+                throw new JsonSerializerException("unknown builtin type : " + builtinType.getName());
             }
         }
 
@@ -167,7 +167,7 @@ public final class JsonSerializerOption {
                     return JsonSerializeResult.Continue;
                 };
             } else {
-                throw new AssertionError("unknown builtin type : " + builtinType.getName());
+                throw new JsonSerializerException("unknown builtin type : " + builtinType.getName());
             }
         }
 
@@ -177,10 +177,10 @@ public final class JsonSerializerOption {
             for (MarshallTransformerFacade tfc : tfcs) {
                 Class<?> customType = tfc.customType();
                 customFuncMap.put(customType, customObjSerializeFunc(tfc));
-                customArrFuncMap.put(customType, customArrSerializeFunc(tfc));
+                customArrFuncMap.put(customType.arrayType(), customArrSerializeFunc(tfc));
             }
             return new JsonSerializerOption(Map.copyOf(customFuncMap), Map.copyOf(customArrFuncMap),
-                    serializeNullInObjOrMap, jsonIndentationLevel, maxNestedSize);
+                    serializeNull, jsonIndentationLevel, maxNestedSize);
         }
     }
 

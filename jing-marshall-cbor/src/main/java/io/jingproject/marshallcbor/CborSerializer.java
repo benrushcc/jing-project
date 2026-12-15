@@ -20,15 +20,6 @@ public final class CborSerializer {
         this.option = option;
     }
 
-    public void serializeCborValue(CborValue value, WriteBuffer writeBuffer) {
-        if (value == null) {
-            throw new CborSerializerException("value must not be null");
-        }
-        CborSerializerContext context = newContext(writeBuffer);
-        context.serializeCborValue(value);
-        context.commit();
-    }
-
     // byte[] is a CBOR byte string (major 2), not an expanded numeric array
     public void serializeByteArray(byte[] arr, WriteBuffer writeBuffer) {
         if (arr == null) {
@@ -140,6 +131,12 @@ public final class CborSerializer {
         CborSerializeFunc builtinSerializeArrFunc = CborSerializerContext.builtinSerializeArrayFunc(arrType);
         if (builtinSerializeArrFunc != null) {
             builtinSerializeArrFunc.serialize(arr, context);
+            context.commit();
+            return;
+        }
+        CborSerializeFunc customArrFunc = context.option().customArrFunc(arrType);
+        if (customArrFunc != null) {
+            customArrFunc.serialize(arr, context);
             context.commit();
             return;
         }
@@ -287,7 +284,7 @@ public final class CborSerializer {
                 r.initMap(map, fn);
                 yield r;
             }
-            default -> throw new AssertionError();
+            default -> throw new CborSerializerException("unexpected result");
         };
     }
 }

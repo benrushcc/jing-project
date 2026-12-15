@@ -5,7 +5,7 @@
 > 关联文档：[Marshall.md](./Marshall.md)
 > 状态：与当前实现一致
 
-本文档描述 `jing-marshall-cbor` 的公开 API、CBOR 与 Java 类型映射、序列化/反序列化策略、限制与测试，并对比 Jackson CBOR 在关键策略上的选择。
+本文档描述 `jing-marshall-cbor` 的公开 API、CBOR 与 Java 类型映射、序列化/反序列化策略、限制与测试。
 
 ---
 
@@ -17,7 +17,8 @@
 - 不引入第三方运行时依赖；
 - 直接读写调用方提供的 `WriteBuffer` / `ReadBuffer`，支持 heap 和 segment 两种实现；
 - 所有容器和对象处理都使用显式栈或迭代，不使用递归；
-- 输出使用 CBOR preferred serialization 的最短 head；Java `float` / `double` 始终按固定宽度写出，不做最短浮点宽度选择。
+- 不提供通用 CBOR 值树（`CborValue` / `CborArray` / `CborMap`）；动态值只支持 CBOR 标量；
+- Java `float` / `double` 按固定宽度写出，不做最短浮点宽度选择。
 
 ---
 
@@ -41,7 +42,6 @@
 | `serializeLongArray(long[], WriteBuffer)` | major 4 |
 | `serializeFloatArray(float[], WriteBuffer)` | major 4，元素为 float32 |
 | `serializeDoubleArray(double[], WriteBuffer)` | major 4，元素为 float64 |
-| `serializeCborValue(CborValue, WriteBuffer)` | 通用 CBOR 值模型 |
 
 ### 2.2 反序列化
 
@@ -61,15 +61,16 @@
 | `deserializeLongArray(ReadBuffer)` | major 4 |
 | `deserializeFloatArray(ReadBuffer)` | major 4 |
 | `deserializeDoubleArray(ReadBuffer)` | major 4 |
-| `deserializeCborValue(ReadBuffer)` | 通用 CBOR 值模型 |
 
 顶层反序列化方法在返回前提交 `ReadBuffer` 的新位置，因此同一个 buffer 可以继续读取后续数据。
 
 ---
 
-## 3. CBOR 值模型
+## 3. 标量值模型
 
-`CborValue` 是 sealed interface，实现类全部是顶层类：
+### 3.1 `CborPrimitiveType`
+
+`CborPrimitiveType` 是 sealed interface，实现类全部是顶层类：
 
 | 类 | 内容 |
 |---|---|
@@ -78,11 +79,6 @@
 | `CborFloat(long bits, CborFloatWidth width)` | 原始 wire bits 和宽度 |
 | `CborText(String)` | UTF-8 text，非 null |
 | `CborBytesType(byte[])` | major 2 byte string 的值对象 |
-| `CborArray(List<CborValue>)` | 数组，防御性拷贝 |
-| `CborMap(List<CborMapEntry>)` | map，保持 node 顺序 |
-| `CborMapEntry(CborValue key, CborValue value)` | 非 null key/value |
-| `CborNull()` | `0xf6` |
-| `CborTaggedType(long tag, CborValue value)` | major 6 tag |
 
 `CborFloatWidth`：
 
@@ -92,11 +88,24 @@
 
 `CborFloat` 保留原始位模式，因此 NaN payload、Infinity 符号和 ±0 不会在解码再编码时丢失。`CborFloat.ofDouble` 只接受能精确表示为目标宽度的值；需要保留任意位模式时直接使用 `new CborFloat(bits, width)`。
 
-`CborValue` 的编码/解码都是迭代实现：
+### 3.2 `CborTaggedType`
 
-- 数组/ map / tag 通过显式栈展开；
-- 不依赖 Java 递归；
-- map 保持 node 顺序，不排序。
+`CborTaggedType(long tag, CborPrimitiveType value)` 表示 major 6 tag 加一个标量 payload。
+
+- tag 只包裹 `CborPrimitiveType`，不包裹数组、map 或另一个 tag；
+- 普通字段只有声明为 `CborTaggedType` 或其 transformer 才会接受 tag；
+- tag 是可选能力，核心字段映射不依赖 tag。
+
+### 3.3 Transformer 契约
+
+Transformer 的 `builtinType()` 可以是：
+
+- `CborPrimitiveType` 或其实现类；
+- `CborTaggedType`。
+
+Transformer 只负责单个自定义值到 CBOR 标量（或 tag + 标量）的转换。数组、集合、map、bean/record 的结构由框架的 `MarshallInfo` 和节点负责，不会交给 transformer。
+
+数组和集合中的自定义类型按元素处理。例如 `List<UUID>`、`UUID[]`、`Map<String, UUID>` 会递归到元素类型 `UUID` 的 transformer；不额外创建数组级 transformer。
 
 ---
 
@@ -112,23 +121,20 @@
 | `long` / `Long` | major 0 / 1 | 最短整数 head，覆盖 64 位 |
 | `boolean` / `Boolean` | major 7 | `false=0xf4`，`true=0xf5` |
 | `char` / `Character` | major 3 | 单字符 text；反序列化要求 UTF-16 长度恰好 1 |
-| `float` / `Float` | major 7, ai 26 | 始终 `0xfa` + float32，不缩成 half |
+| `float` / `Float` | major 7, ai 26 | 始终 `0xfa` + float32 |
 | `double` / `Double` | major 7, ai 27 | 始终 `0xfb` + float64 |
 | `byte[]` | major 2 | byte string，不是数字数组 |
-| `CborBytesType` | major 2 | byte string 的值对象 |
 | `String` / `CharSequence` | major 3 | 原始 UTF-8，不转义 |
-| `CborText` | major 3 | text 值对象 |
 | `boolean[]` 等 Java 原生数组 | major 4 | definite-length 数组 |
 | `Byte[]` 等包装类型数组 | major 4 | definite-length 数组 |
 | `String[]` / `CharSequence[]` | major 4 | definite-length text 数组 |
-| `List<T>` / `Collection<T>` | major 4 | `List` definite；非 `List` 的 `Collection` indefinite |
+| `List<T>` / `Collection<T>` | major 4 | 写出 definite；读取同时接受 definite / indefinite |
 | `Map<String,V>` / `Map<CharSequence,V>` | major 5 | key 仅支持字符串 |
 | bean / record | major 5 | 字段使用 `mappedName` 作为 key |
 | enum | major 3 | 使用映射后的枚举名，不是整数 |
-| `CborTaggedType` | major 6 | tag + 一个 `CborValue` payload |
-| transformer 自定义类型 | major 6 | 只能映射到 `CborTaggedType` |
-| `CborValue` | 任意 | any-CBOR-value 模型 |
-| `CborNull` | major 7 | `0xf6` |
+| `CborPrimitiveType` / 实现类 | 对应标量 | 用于动态字段 |
+| `CborTaggedType` | major 6 | tag + 一个标量 payload |
+| transformer 自定义类型 | 标量或 tag + 标量 | builtin 必须是 `CborPrimitiveType` 或 `CborTaggedType` |
 
 ### 4.2 整数
 
@@ -144,21 +150,17 @@
 
 - Java `float` 固定写 `0xfa` + float32。
 - Java `double` 固定写 `0xfb` + float64。
-- 不把 Java `float` 自动缩成 half；也不把 `double` 自动缩成 float32。
+- 读取 half / float32 / float64 时按目标类型加宽；float64 缩窄到 float 时要求精确，否则抛出 `float value loses precision`。
 - `CborFloat` 可以显式指定 `HALF` / `SINGLE` / `DOUBLE`，并保留原始位模式。
-- 读取：
-  - half / float32 / float64 -> `double`：无损加宽；
-  - half / float32 -> `float`：无损；
-  - float64 -> `float`：要求 raw-bit 精确回环，否则抛出 `float value loses precision`；
-  - NaN 只有能精确保持位模式时才允许缩窄；Infinity、±0 必须保持符号。
-- `CborFloat.ofDouble` 对 half / single 做精确性检查；`new CborFloat(bits, width)` 直接接受原始位模式。
+- half 读取支持但 Java 写出固定宽度；half 主要作为外部输入兼容和 `CborFloat` 的显式宽度。
 
 ### 4.4 文本
 
-- CBOR text string 是 major 3，内容是原始 UTF-8，**没有引号和转义**。
-- 长度是 **UTF-8 字节长度**，不是 Java `String.length()`。
+- CBOR text string 是 major 3，内容是原始 UTF-8，没有引号和转义。
+- 长度是 UTF-8 字节长度，不是 Java `String.length()`。
 - 读取时做 UTF-8 校验，拒绝 overlong、非法 surrogate、超出 Unicode 范围的编码。
 - `char` 编码为单字符 text；反序列化要求解码后的 UTF-16 长度恰好为 1，因此 emoji 不能反序列化为 `char`。
+- 写出只使用 definite text；读取同时支持 definite 和 indefinite/chunked text。
 - 空字符串编码为 `0x60`。
 
 字符串写入策略见第 5 节。
@@ -166,28 +168,30 @@
 ### 4.5 字节串
 
 - `byte[]` 和 `CborBytesType` 都是 major 2 byte string，不展开为数字数组。
-- 读取长度受 `maxBytesBytes` 限制。
-- 反序列化 `byte[]` 时直接复制 payload。
+- 写出使用 definite byte string；读取同时支持 definite 和 indefinite/chunked byte string。
+- 读取长度受 `maxBytesBytes` 限制；反序列化 `byte[]` 时直接复制 payload。
 
 ### 4.6 数组、集合、map、对象
 
-- 原生数组、包装类型数组、`String[]`、`List`：definite-length major 4。
-- 非 `List` 的 `Collection`：indefinite-length major 4（`0x9f ... 0xff`），因为无法在不遍历的情况下预知大小。
-- 对象和 map：
-  - `serializeNullInObjOrMap=true`：definite-length major 5，写 null 字段/值；
-  - 默认 `false`：indefinite-length major 5，省略 null 字段/值。
-- map key 只支持 `String` / `CharSequence`；其他 key 类型在入口处拒绝。
-- `CborMap` / `CborValue` 模型允许任意 `CborValue` 作为 key，不经过上述 Java map 限制。
-- 对象字段 key 使用 `MarshallInfo.mappedNameUtf8Bytes()` 预编码字节，避免重复 UTF-8 编码。
+- 原生数组、包装类型数组、`String[]`、`List`、其他 `Collection`：全部写出 definite-length major 4，数量来自数组长度或 `Collection.size()`。
+- 数组和集合中的 null 元素写 `0xf6`，读取时还原为 `null`。
+- 对象：
+  - `serializeNull=true`：definite-length major 5，写 null 字段；
+  - 默认 `false`：indefinite-length major 5，省略 null 字段。
+- map：始终写 definite-length major 5；key 只支持 `String` / `CharSequence`，null key 和 null value 直接拒绝。
+- 对象字段按 `MarshallInfo` 顺序写出，key 使用 `MarshallInfo.mappedNameUtf8Bytes()` 预编码字节，避免重复 UTF-8 编码。
+- 读取端接受 definite / indefinite 数组和 map；indefinite 容器以 `0xff` break 结束。
 
 ### 4.7 tag 与 transformer
 
-- 只有 `CborTaggedType` 是内置 tag 类型。
-- transformer 的 `builtinType()` 必须是 `CborTaggedType.class`；其他 builtin 类型直接拒绝。
+- 只有 `CborTaggedType` 是内置 tag 类型；其 payload 是 `CborPrimitiveType`。
+- transformer 的 builtin 类型必须是 `CborPrimitiveType` 的实现类或 `CborTaggedType`。
 - 自定义类型不能是 marshallable bean。
 - 内置映射优先级高于 transformer，transformer 不能覆盖内置类型。
-- 反序列化时，tag 只由 `CborTaggedType`、`CborValue` 或对应 transformer 接受；普通字段遇到 tag 会抛出异常。
-- `CborTaggedType` 的 payload 是 `CborValue`。
+- 普通字段遇到 tag 会抛出异常；只有 `CborTaggedType` 字段或对应 transformer 接受 tag。
+- 未知字段的跳过逻辑会消费 tag 序列，然后按 tag 之后的实际值类型继续跳过。
+- 顶层读取时允许并跳过 CBOR self-describe tag 55799。
+- tag 不支持容器 payload，也不支持嵌套 tag。
 
 ### 4.8 enum
 
@@ -201,9 +205,7 @@
 
 ### 5.1 字符串：假定 ASCII + 向量 S2B + memmove
 
-这是实现中最关键的性能路径。
-
-`serializeStr` 的步骤：
+字符串 head 的 argument 是最终 UTF-8 字节数，因此 `serializeStr` 的步骤是：
 
 1. 按 `str.length()` 计算临时 head 宽度，写最短 head；
 2. 记录 `dataStart`；
@@ -211,67 +213,39 @@
    - 空串直接 `0x60`；
    - 短字符串直接标量检查 ASCII；
    - 长字符串 `getChars` 到复用 `char[]`；
-   - 对每个 `ShortVector` 做 S2B，**整块写入目标**，拷贝本身不做 mask；
+   - 对每个 `ShortVector` 做 S2B，整块写入目标；
    - 用 `(c & 0xFF80) != 0` 找第一个非 ASCII lane；
    - 找到后从该位置开始，用标量编码后缀到复用 `utf8Scratch`，再 `putBytes` 覆盖目标尾部；
-   - 已写入的 ASCII 向量前缀全部保留；
 4. 计算最终 UTF-8 字节数；
-5. 如果最终字节数与临时 head 同宽：
-   - 回到起点改写 head；
-   - 恢复数据末尾位置；
-6. 如果 head 变宽：
-   - `ensureCapacity(delta)`；
-   - 把已有数据 `memmove` 右移 `delta`；
-   - 写正式 head；
-   - 恢复末尾位置。
+5. 如果最终字节数与临时 head 同宽，回到起点改写 head；
+6. 如果 head 变宽，`ensureCapacity(delta)` 后把已有数据 `memmove` 右移，再写正式 head。
 
 `memmove`：
 
 - heap：`System.arraycopy`，支持重叠右移；
 - segment：从后往前逐字节复制，避免覆盖。
 
-示例：32 个 ASCII 字符最终 32 字节，临时 head 就是正确 head；32 个 surrogate pair 最终 64 字节，头宽度仍为 2 字节，只回填 head，不移动数据；23 个 ASCII 字符加一个中文字符最终 25 字节，head 从 1 字节变 2 字节，触发 memmove。
+### 5.2 数组、集合、对象、map
 
-### 5.2 为什么不用 scratch 整串重编码
+- 数组、`List`、其他 `Collection`：先写 definite array head，再逐元素写。
+- 对象：默认 indefinite map；`serializeNull=true` 时 definite map。
+- map：始终 definite map，使用 `Map.size()` 写 head；null key 和 null value 直接拒绝。
+- 对象/map 的字段顺序保持迭代顺序，不排序。
+- 顶层对象/数组/集合/map 之外，不存在通用 `CborValue` 树的序列化路径。
 
-字符串头是长度前缀，最终 UTF-8 长度只有在编码后才确定。当前实现选择：
+### 5.3 `CborPrimitiveType` 与 `CborTaggedType`
 
-- 先写临时头；
-- 直接在目标缓冲区编码；
-- 最后按需回填 head / memmove。
+- `CborPrimitiveType` 的序列化直接调用对应的标量编码方法；
+- `CborTaggedType` 先写 major 6 tag head，再写其标量 payload；
+- 由于 transformer 只能返回标量或 tag + 标量，不需要额外的值树遍历栈。
 
-这避免了为每个非 ASCII 字符串复制整串到 scratch，也保留了向量前缀的写入成果。
+### 5.4 长度限制
 
-### 5.3 数组和集合
+序列化端主要限制：
 
-- Java 原生数组、包装类型数组、`String[]`、`List`：先写 definite head，再逐个元素写。
-- 非 `List` 的 `Collection`：写 indefinite head，逐元素写，最后 `0xff`。
-- 数组和 list 中的 null 元素写 `0xf6`。
-- `CborValue.CborArray` 使用 definite head，元素通过显式栈编码。
-
-### 5.4 对象和 map
-
-- 默认模式：indefinite map，省略 null 字段/值；
-- `serializeNullInObjOrMap=true`：先计算非跳过字段数/非 null key 数，写 definite map，null 值写成 `0xf6`；
-- 对象字段按 `MarshallInfo` 顺序写出，key 使用预编码 UTF-8；
-- map 保持迭代顺序，不排序；
-- 非字符串 key 在入口处拒绝。
-
-### 5.5 `CborValue`
-
-`serializeCborValue` 使用显式 `Deque<CborValue>`：
-
-- `CborBool` -> simple；
-- `CborInteger` -> major 0/1；
-- `CborFloat` -> 按 `width` 直接写原始 bits；
-- `CborText` -> 字符串路径；
-- `CborBytesType` -> major 2；
-- `CborNull` -> `0xf6`；
-- `CborArray` -> definite 数组；
-- `CborMap` -> definite map；
-- `CborTaggedType` -> major 6 + payload。
-
-整个过程没有 Java 递归。
+- `maxNestedSize`：嵌套深度；
+- buffer 自身的容量上限；
+- 字符串的非法 surrogate 会在编码时抛出 `CborSerializerException`。
 
 ---
 
@@ -291,6 +265,8 @@
 
 `readArgument` 处理 ai 0–23、24、25、26、27；ai 28–30 非法。`readLength` 额外把 ai 31 表示为 indefinite（`-1`）。
 
+顶层入口允许 self-describe tag 55799，跳过它后继续解析实际值；其他顶层 tag 被拒绝。
+
 ### 6.2 整数和浮点
 
 - 整数读取后按目标类型做范围检查。
@@ -303,10 +279,13 @@
 
 ### 6.3 文本和字节串
 
-- text 必须是 definite length；indefinite text 抛 `indefinite length not supported`。
-- 读取 text 前做 UTF-8 校验；heap 使用 `CborUtf8Validator.validateHeap`，segment 使用 `validateSegment`。
-- byte string 也必须是 definite length；直接复制 payload。
-- 字符串/字节串长度分别受 `maxStringBytes` / `maxBytesBytes` 限制。
+- 读取 definite text/byte string 时直接读取长度；
+- 读取 indefinite/chunked text/byte string 时按 chunk 逐个读取，直到 `0xff`；
+- 每个 chunk 必须是同 major 类型的 definite string；不允许嵌套 indefinite chunk；
+- 总长度受 `maxStringBytes` / `maxBytesBytes` 限制；
+- text 使用 UTF-8 校验；
+- byte string 直接复制 payload；
+- 未知字段中的 text/bytes 也使用相同读取/跳过逻辑。
 
 ### 6.4 数组和集合
 
@@ -314,37 +293,44 @@
 - indefinite 数组：读到 `0xff` 为止；
 - 原生数组、包装类型数组、`String[]` 都走专用反序列化；
 - `List`/`Collection` 通过 `initCol`，null 元素保留；
-- 数组元素数量受 `maxArrayElements` 限制。
+- 数组元素数量受 `maxArrayElements` 限制；
+- 数组元素类型为 `CborPrimitiveType` / `CborTaggedType` 时，通过对应标量/tag 路径解码。
 
 ### 6.5 map 和对象
 
 - 对象字段通过 `marshallInfoByMappedName` 查找；
 - 重复 key 抛 `duplicate key`；
+- map 的 value 不允许为 null；map 的 key 只能是字符串；
+- map 的重复 key 在写入目标 map 时检测；
 - 未知字段通过 dummy 节点跳过，受 `maxDummyElements` 限制；
+- 未知字段的 tag 及其 payload 会被跳过，tag 可堆叠；
 - 缺失字段：
   - `ensureAllFieldsPresent=true` 时缺字段抛异常；
   - 原始类型字段默认也要求存在；
   - 其他字段允许缺失；
-- null 字段值按“缺失”处理（除非目标类型是 `CborValue`）；
-- `skipSerializing` / `skipDeserializing` 字段双向跳过；
+- null 字段值按“缺失”处理，但字段是否存在仍由 bitmap 记录；
+- `skipDeserializing` 字段在读取时跳过其值，不写入 builder；
 - `Map<String,V>` 的 key 必须能解码为字符串。
 
-### 6.6 `CborValue`
+### 6.6 `CborPrimitiveType` 与 `CborTaggedType`
 
-`deserializeCborValue` 使用显式 frame 栈：
-
-- array frame：收集元素；
-- map frame：等待 key / value 配对；
-- tag frame：等待 payload；
-- 读到 `0xff` 结束 indefinite 容器；
-- 支持任意 tag；不认识的 tag 作为 `CborTaggedType` 保留。
+- `CborPrimitiveType` 根据 major 类型解码为对应标量：
+  - major 0/1 -> `CborInteger`；
+  - major 2 -> `CborBytesType`；
+  - major 3 -> `CborText`；
+  - major 7 true/false -> `CborBool`；
+  - major 7 half/float32/float64 -> `CborFloat`；
+  - null（`0xf6`）由字段/容器层处理，不进入 `CborPrimitiveType`。
+- `CborTaggedType` 读取一个 tag head 和一个标量；
+- 普通字段遇到 tag 抛出异常；
+- tag 不支持容器 payload 和嵌套 tag。
 
 ### 6.7 UTF-8 校验
 
-`CborUtf8Validator` 提供：
+`Utf8Validator`（来自 `jing-common`）提供：
 
 - heap / segment 的向量化校验；
-- 标量 fallback；
+- `NON_MASK` 架构的短文本 fallback 使用 DFA；
 - 拒绝 overlong、surrogate、超出 Unicode 范围的编码；
 - `skipString` 和按名称查找失败后的路径也会校验 UTF-8。
 
@@ -360,7 +346,6 @@
 | `maxMapElements` | 200 | 20 | `jing.marshallcbor.maxmapsize` |
 | `maxDummyElements` | 4 | 0 | 无 |
 | `maxNestedSize` | 64 | 4（最大 4096） | 无 |
-| `charBufferSize` | 128 | 128 | 无 |
 
 系统属性值还会被硬上限截断；超过硬上限时取硬上限。
 
@@ -368,9 +353,9 @@
 
 | 选项 | 默认值 | 说明 |
 |---|---|---|
-| `serializeNullInObjOrMap` | `false` | true 时写 null 字段/值并使用 definite map |
+| `serializeNull` | `false` | true 时写对象的 null 字段并使用 definite map；不影响 map value |
 | `maxNestedSize` | 64 | 4..4096 |
-| `setTransformerClasses` | 空 | 只能映射到 `CborTaggedType` |
+| `setTransformerClasses` | 空 | builtin 必须是 `CborPrimitiveType` 或 `CborTaggedType` |
 
 ---
 
@@ -394,63 +379,44 @@
 | `CborSerializerContext` | 值编码、字符串策略、容器 head、heap/segment 写入 |
 | `CborDeserializerContext` | 值解码、UTF-8、整数/浮点、容器 head、heap/segment 读取 |
 | `CborSerializerNode` / `CborDeserializerNode` | 显式栈状态机，处理对象/数组/集合/map |
-| `CborValue` 及实现类 | 通用 CBOR 值模型 |
-| `CborNumberUtil` | major/ai 分解、half 转换 |
-| `CborUtf8Validator` | UTF-8 向量化/标量校验 |
-| `CborBytesType` / `CborTaggedType` | major 2 / major 6 值对象 |
+| `CborPrimitiveType` 及实现类 | CBOR 标量值模型 |
+| `CborTaggedType` | tag + 标量 |
+| `CborFloatWidth` / `CborNumberUtil` | 浮点宽度、major/ai 分解、half 转换 |
+| `Utf8Validator` | UTF-8 向量化/标量校验（与 JSON 共享） |
 
 序列化和反序列化都支持 heap `byte[]` 与 `MemorySegment` 两种 buffer。
 
 ---
 
-## 9. 与 Jackson CBOR 的差异
+## 9. 与 Jackson CBOR 的主要差异
 
-对比对象：`jackson-dataformat-cbor` 3.2.2 的 `CBORGenerator` / `CBORParser`。
+### 9.1 支持范围的差异
 
-### 9.1 字符串 head
+Jackson CBOR 是通用 token 级 CBOR codec，当前实现是 Marshall 的 typed 格式实现，因此以下 Jackson 能力不在当前范围内：
 
-Jackson：
+- 任意 CBOR 文档树（`JsonNode`、`ArrayNode`、`ObjectNode`、`BinaryNode`）；
+- 流式 `InputStream` / `OutputStream` 读写；
+- stringref（tag 256 namespace + tag 25 引用）；
+- 非字符串 map key 的完整保真支持；
+- `undefined` 和未分配 simple value 的独立值模型；
+- 任意 tag 包容器、tag 4/5 的数组 payload、任意嵌套 tag；
+- Jackson databind 对 `BigDecimal` / `BigInteger` 的内置数值映射。
 
-- 按字符数分桶预留 head：
-  - `≤23` 字符预留 1 字节；
-  - `≤255` 字符预留 2 字节；
-  - `≤ MAX_LONG_STRING_CHARS`（默认输出 buffer 16000 字节时约 3996 字符）预留 3 字节；
-- 数据直接编码在预留 head 之后；
-- head 不够宽时用 `System.arraycopy` 右移 1–2 字节；
-- 更长的字符串使用 indefinite-length chunks（`0x7f ... 0xff`），每块带自己的长度。
+### 9.2 当前已经对齐的读端能力
 
-jing：
-
-- 按 `String.length()` 写最短临时 head；
-- 向量 S2B 直接写目标；
-- 非 ASCII 后标量编码后缀并批量覆写；
-- 最终长度与临时 head 同宽时原地回填；变宽时 memmove；
-- 不输出 indefinite text chunks，超长字符串使用 definite length 和更大的 head（5/9 字节）。
-
-### 9.2 字符串编码
-
-Jackson：
-
-- 标量 `_encode` 先扫 ASCII，遇到第一个非 ASCII 后走多字节标量路径；
-- 不使用 Vector API。
-
-jing：
-
-- ASCII 使用 `ShortVector` + `ByteVector` 向量 S2B；
-- 非 ASCII 从第一个非 ASCII lane 开始标量编码后缀；
-- 这是 jing 在 StringArray ascii / Twi 等场景领先的主要原因。
+- 读取 indefinite/chunked text 和 byte string；
+- 读取 indefinite array / map；
+- 读取 stacked tag（未知字段跳过）；
+- 读取 self-describe tag 55799；
+- 读取 half / float32 / float64；
+- 读取 tag 2/3 + bytes 形成的 bignum 可以由用户 transformer 映射。
 
 ### 9.3 其他差异
 
-| 方面 | Jackson CBOR | jing CBOR |
-|---|---|---|
-| 字符串引用 | 可选 tag 256 | 未实现 |
-| 超长字符串 | indefinite chunks | definite + 大 head |
-| transformer | 无此概念 | 自定义类型 ↔ `CborTaggedType` |
-| map key | 支持更多 key 类型 | 仅 `String` / `CharSequence` |
-| null 省略 | 由 mapper 配置 | `serializeNullInObjOrMap` |
-| 浮点宽度 | 可按配置/最短宽度 | Java float/double 固定宽度 |
-| 容器不定长 | 支持 | 对象/非 List 集合默认不定长 |
+- Jackson 对超长 text 可能写 indefinite chunks；当前写出只写 definite text，但读取支持 chunked text。
+- Jackson 有 `WRITE_MINIMAL_DOUBLES` 等线宽优化；当前 Java float/double 固定宽度。
+- Jackson 有 stringref 等可选扩展；当前不支持。
+- Jackson 的 `JsonNode` 树不承载 tag 元数据；当前 typed 路径通过 `CborTaggedType` / transformer 显式处理 tag。
 
 ---
 
@@ -464,38 +430,7 @@ jing：
 - `StringBeanSerializationBench` / `StringBeanDeserializationBench`
 - `TwiSerializationBench` / `TwiDeserializationBench`
 
-数据：
-
-- Integer：64 个 `NumberEntity`；
-- Map：1000 个 node；
-- StringArray/StringBean：1000 个元素，size=32；
-- Twi：`twitter.json` 完整对象；
-- 反序列化双方共用同一份 CBOR 字节，避免输入差异。
-
-最近一次 CBOR vs Jackson CBOR 结果（JDK 28-ea，JMH 1.37，1 fork，warmup/measurement 见结果文件）：
-
-| 场景 | Jackson | jing | 结果 |
-|---|---:|---:|---|
-| Integer 序列化 | 132.2 ns | 48.5 ns | jing 快 2.73× |
-| Map 序列化 | 14,104 ns | 12,514 ns | jing 快 1.13× |
-| StringArray ascii 序列化 | 19,483 ns | 10,118 ns | jing 快 1.93× |
-| StringArray surr 序列化 | 38,280 ns | 43,083 ns | jing 慢约 13% |
-| StringBean ascii 序列化 | 132.7 ns | 67.2 ns | jing 快 1.98× |
-| StringBean surr 序列化 | 168.9 ns | 123.5 ns | jing 快 1.37× |
-| Twi 序列化 | 369.6 µs | 299.3 µs | jing 快 1.23× |
-| Integer 反序列化 | 219.7 ns | 53.8 ns | jing 快 4.08× |
-| Map 反序列化 | 27,408 ns | 26,126 ns | jing 快 1.05× |
-| StringArray ascii 反序列化 | 27,013 ns | 15,270 ns | jing 快 1.77× |
-| StringArray surr 反序列化 | 67,474 ns | 79,286 ns | jing 慢 1.18× |
-| StringBean ascii 反序列化 | 301.5 ns | 62.9 ns | jing 快 4.80× |
-| StringBean surr 反序列化 | 432.2 ns | 206.2 ns | jing 快 2.10× |
-| Twi 反序列化 | 1,018.6 µs | 612.8 µs | jing 快 1.66× |
-
-结论：
-
-- 序列化 6/7 场景明显快于 Jackson；`StringArray surr` 约 13% 慢；
-- 反序列化 6/7 场景快于 Jackson，`StringArray surr` 慢约 18%；
-- Integer、Map、StringBean、Twi 是主要优势场景。
+本次精简重构后尚未重新运行基准，历史数据不再在本文件中作为当前实现的性能结论引用。
 
 ---
 
@@ -503,27 +438,24 @@ jing：
 
 测试类：
 
-- `CborSerializationTest`
-- `CborDeserializationTest`
-- `CborStringSerializationTest`
-- `CborWriteIntegerTest`
-- `CborReadIntegerTest`
-- `CborWriteFloatTest`
-- `CborReadFloatTest`
-- `CborUtf8ValidationTest`
+- `CborTypeTest`
+- `CborEncodingTest`
+- `CborOptionTest`
 
 覆盖：
 
-- 整数边界和最短 head；
-- 浮点 half/float32/float64、NaN、Infinity、±0、精确缩窄；
-- UTF-8 合法/非法编码；
-- 字符串 ASCII、中文、emoji、surrogate、head 宽度增长、Segment 路径；
+- 整数 head、浮点 half/float32/float64、NaN、Infinity、±0；
+- UTF-8 文本编码和非法 UTF-8 拒绝；
+- 字符串 ASCII、中文、emoji、head 宽度增长、Segment 路径；
+- indefinite/chunked text 和 byte string；
+- self-describe tag；
 - byte string；
 - 数组、集合、map、null；
 - bean / record / 递归对象；
-- `CborValue` 环回；
+- `CborPrimitiveType` 标量环回；
 - `CborTaggedType` / `BigDecimalTransformer`；
-- 未知字段、重复 key、缺字段、限制。
+- `CborPrimitiveType` 直接 transformer；
+- map 约束、重复 key、缺字段、限制、skipDeserializing。
 
 运行：
 
@@ -531,7 +463,7 @@ jing：
 mvn -o -pl jing-marshall-cbor -am clean test
 ```
 
-当前：**108 个测试，0 failures / 0 errors**。
+当前：**19 个测试，0 failures / 0 errors**。
 
 ---
 
@@ -540,4 +472,4 @@ mvn -o -pl jing-marshall-cbor -am clean test
 - RFC 8949: Concise Binary Object Representation (CBOR)
 - RFC 8949 Appendix A: Examples
 - `jing-marshall` 框架文档：[Marshall.md](./Marshall.md)
-- Jackson CBOR 3.2.2 `CBORGenerator` / `CBORParser`
+- Jackson CBOR 3.x `CBORParser` / `CBORGenerator`

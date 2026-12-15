@@ -8,7 +8,8 @@ import jdk.incubator.vector.*;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
-import java.util.*;
+import java.util.HashMap;
+import java.util.Map;
 
 // sealed context with a heap and a segment implementation, mirroring the json serializer.
 // the container layout and value semantics are shared here, while the subclasses only provide
@@ -83,8 +84,24 @@ public sealed abstract class CborSerializerContext
             c.serializeStr((String) o);
             return CborSerializeResult.Continue;
         });
-        r.put(CborValue.class, (o, c) -> {
-            c.serializeCborValue((CborValue) o);
+        r.put(CborPrimitiveType.class, (o, c) -> {
+            c.serializeCborPrimitiveType((CborPrimitiveType) o);
+            return CborSerializeResult.Continue;
+        });
+        r.put(CborBool.class, (o, c) -> {
+            c.serializeCborPrimitiveType((CborBool) o);
+            return CborSerializeResult.Continue;
+        });
+        r.put(CborInteger.class, (o, c) -> {
+            c.serializeCborPrimitiveType((CborInteger) o);
+            return CborSerializeResult.Continue;
+        });
+        r.put(CborFloat.class, (o, c) -> {
+            c.serializeCborPrimitiveType((CborFloat) o);
+            return CborSerializeResult.Continue;
+        });
+        r.put(CborText.class, (o, c) -> {
+            c.serializeCborPrimitiveType((CborText) o);
             return CborSerializeResult.Continue;
         });
         r.put(CborTaggedType.class, (o, c) -> {
@@ -92,7 +109,7 @@ public sealed abstract class CborSerializerContext
             return CborSerializeResult.Continue;
         });
         r.put(CborBytesType.class, (o, c) -> {
-            c.serializeCborBytesType((CborBytesType) o);
+            c.serializeCborPrimitiveType((CborBytesType) o);
             return CborSerializeResult.Continue;
         });
         BUILTIN_SERIALIZE_OBJ_FUNC_MAP = Map.copyOf(r);
@@ -506,11 +523,7 @@ public sealed abstract class CborSerializerContext
         writeHead(CborNumberUtil.TYPE_MAP, count);
     }
 
-    // indefinite-length forms: 0x9f array start, 0xbf map start, 0xff break
-    public final void writeIndefiniteArrayStart() {
-        append((byte) 0x9F);
-    }
-
+    // indefinite-length map start and break
     public final void writeIndefiniteMapStart() {
         append((byte) 0xBF);
     }
@@ -628,52 +641,27 @@ public sealed abstract class CborSerializerContext
         serializeObjArray(arr, CborSerializerContext::serializeEnum);
     }
 
-    public final void serializeCborBytesType(CborBytesType cborBytesType) {
-        serializeBytes(cborBytesType.data());
+    public final void serializeCborPrimitiveTypeArray(CborPrimitiveType[] arr) {
+        serializeObjArray(arr, CborSerializerContext::serializeCborPrimitiveType);
+    }
+
+    public final void serializeCborTaggedTypeArray(CborTaggedType[] arr) {
+        serializeObjArray(arr, CborSerializerContext::serializeCborTaggedType);
     }
 
     public final void serializeCborTaggedType(CborTaggedType taggedType) {
-        serializeCborValue(taggedType);
+        writeHead(CborNumberUtil.TYPE_TAG, taggedType.tag());
+        serializeCborPrimitiveType(taggedType.value());
     }
 
-    // encodes a complete value tree without recursion: containers push their
-    // children in reverse order so the explicit stack yields the wire order
-    public final void serializeCborValue(CborValue value) {
-        if (value == null) {
-            throw new CborSerializerException("value must not be null");
-        }
-        Deque<CborValue> stack = new ArrayDeque<>();
-        stack.push(value);
-        while (!stack.isEmpty()) {
-            CborValue current = stack.pop();
-            switch (current) {
-                case CborBool v -> serializeBoolean(v.value());
-                case CborInteger v -> serializeLong(v.value());
-                case CborFloat v -> serializeCborFloat(v);
-                case CborText v -> serializeStr(v.value());
-                case CborNull ignored -> serializeNull();
-                case CborBytesType v -> serializeBytes(v.data());
-                case CborArray v -> {
-                    List<CborValue> elements = v.elements();
-                    writeArrayHead(elements.size());
-                    for (int i = elements.size() - 1; i >= 0; i--) {
-                        stack.push(elements.get(i));
-                    }
-                }
-                case CborMap v -> {
-                    List<CborMapEntry> entries = v.entries();
-                    writeMapHead(entries.size());
-                    for (int i = entries.size() - 1; i >= 0; i--) {
-                        CborMapEntry entry = entries.get(i);
-                        stack.push(entry.value());
-                        stack.push(entry.key());
-                    }
-                }
-                case CborTaggedType v -> {
-                    writeHead(CborNumberUtil.TYPE_TAG, v.tag());
-                    stack.push(v.value());
-                }
-            }
+    // a tag payload and every transformer builtin are cbor scalars
+    public final void serializeCborPrimitiveType(CborPrimitiveType value) {
+        switch (value) {
+            case CborBool v -> serializeBoolean(v.value());
+            case CborInteger v -> serializeLong(v.value());
+            case CborFloat v -> serializeCborFloat(v);
+            case CborText v -> serializeStr(v.value());
+            case CborBytesType v -> serializeBytes(v.data());
         }
     }
 
@@ -726,6 +714,10 @@ public sealed abstract class CborSerializerContext
             CborSerializeFunc builtinSerializeArrFunc = builtinSerializeArrayFunc(rawType);
             if (builtinSerializeArrFunc != null) {
                 return builtinSerializeArrFunc;
+            }
+            CborSerializeFunc customArrFunc = option.customArrFunc(rawType);
+            if (customArrFunc != null) {
+                return customArrFunc;
             }
             Class<?> componentType = rawType.componentType();
             if (componentType.isEnum()) {

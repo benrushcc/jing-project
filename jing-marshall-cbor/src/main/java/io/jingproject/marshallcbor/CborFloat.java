@@ -3,7 +3,7 @@ package io.jingproject.marshallcbor;
 // a CBOR float value stored as its exact wire bit pattern for the requested width.
 // keeping the bits avoids any nan payload or signed-zero loss when a decoded value
 // is written back. the factory rejects conversions that are not exact.
-public value record CborFloat(long bits, CborFloatWidth width) implements CborValue {
+public value record CborFloat(long bits, CborFloatWidth width) implements CborPrimitiveType {
 
     public CborFloat {
         if (width == null) {

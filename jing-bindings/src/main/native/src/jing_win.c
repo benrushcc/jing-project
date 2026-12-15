@@ -15,7 +15,7 @@
 
 HANDLE jing_win_process_heap(void) {
 	HANDLE r = GetProcessHeap();
-	if(JING_UNLIKELY(r == NULL)) {
+	if (JING_UNLIKELY(r == NULL)) {
 		int err = GetLastError();
 		return jing_make_error_ptr(err);
 	}
@@ -24,15 +24,15 @@ HANDLE jing_win_process_heap(void) {
 
 jing_win_alloc_ctx* jing_win_new_alloc_ctx(HANDLE heap) {
 	jing_win_alloc_ctx* r = HeapAlloc(heap, 0, sizeof(jing_win_alloc_ctx));
-	if(JING_UNLIKELY(r == NULL)) {
+	if (JING_UNLIKELY(r == NULL)) {
 		return NULL;
 	}
 	void** p = HeapAlloc(heap, 0, ALLOC_INITIAL_CAPACITY * sizeof(void*));
-	if(JING_UNLIKELY(p == NULL)) {
+	if (JING_UNLIKELY(p == NULL)) {
 		return NULL;
 	}
-	r->ptrs = p;
-	r->count = 0;
+	r->ptrs     = p;
+	r->count    = 0;
 	r->capacity = ALLOC_INITIAL_CAPACITY;
 	return r;
 }
@@ -43,19 +43,19 @@ size_t jing_win_max_align(void) {
 
 void* jing_win_alloc(HANDLE heap, jing_win_alloc_ctx* ctx, size_t size) {
 	void* r = HeapAlloc(heap, 0, size);
-	if(JING_UNLIKELY(r == NULL)) {
+	if (JING_UNLIKELY(r == NULL)) {
 		return NULL;
 	}
-	void** ptrs   = ctx->ptrs;
-	int  count    = ctx->count;
-	int  capacity = ctx->capacity;
-	if(count == capacity) {
-		if(JING_UNLIKELY(capacity > INT_MAX / 2)) {
+	void** ptrs  = ctx->ptrs;
+	int count    = ctx->count;
+	int capacity = ctx->capacity;
+	if (count == capacity) {
+		if (JING_UNLIKELY(capacity > INT_MAX / 2)) {
 			return NULL;
 		}
-		capacity *= 2;   
+		capacity *= 2;
 		ptrs = HeapReAlloc(heap, 0, ptrs, capacity * sizeof(void*));
-		if(JING_UNLIKELY(ptrs == NULL)) {
+		if (JING_UNLIKELY(ptrs == NULL)) {
 			return NULL;
 		}
 		ctx->ptrs     = ptrs;
@@ -66,39 +66,40 @@ void* jing_win_alloc(HANDLE heap, jing_win_alloc_ctx* ctx, size_t size) {
 	return r;
 }
 
-void* jing_win_aligned_alloc(HANDLE heap, jing_win_alloc_ctx* ctx, size_t size, size_t alignment) {
+void* jing_win_aligned_alloc(HANDLE heap, jing_win_alloc_ctx* ctx, size_t size,
+                             size_t alignment) {
 	void* p = _aligned_malloc(size, alignment);
-	if(JING_UNLIKELY(p == NULL)) {
+	if (JING_UNLIKELY(p == NULL)) {
 		return NULL;
 	}
-	void**  ptrs  = ctx->ptrs;
-	int  count    = ctx->count;
-	int  capacity = ctx->capacity;
-	if(count == capacity) {
-		if(JING_UNLIKELY(capacity > INT_MAX / 2)) {
+	void** ptrs  = ctx->ptrs;
+	int count    = ctx->count;
+	int capacity = ctx->capacity;
+	if (count == capacity) {
+		if (JING_UNLIKELY(capacity > INT_MAX / 2)) {
 			return NULL;
 		}
-		capacity *= 2;   
+		capacity *= 2;
 		ptrs = HeapReAlloc(heap, 0, ptrs, capacity * sizeof(void*));
-		if(JING_UNLIKELY(ptrs == NULL)) {
+		if (JING_UNLIKELY(ptrs == NULL)) {
 			return NULL;
 		}
 		ctx->ptrs     = ptrs;
 		ctx->capacity = capacity;
 	}
-	ptrs[count] = (void*)((uintptr_t)p | (uintptr_t)1);
+	ptrs[count] = (void*) ((uintptr_t) p | (uintptr_t) 1);
 	ctx->count  = count + 1;
 	return p;
 }
 
 void jing_win_dealloc(HANDLE heap, jing_win_alloc_ctx* ctx) {
 	int count = ctx->count;
-	for(int i = 0; i < count; i++) {
+	for (int i = 0; i < count; i++) {
 		void* p = ctx->ptrs[i];
-		if (((uintptr_t)p & (uintptr_t)1) == (uintptr_t)0) {
+		if (((uintptr_t) p & (uintptr_t) 1) == (uintptr_t) 0) {
 			HeapFree(heap, 0, p);
 		} else {
-			_aligned_free((void*)((uintptr_t)p & ~(uintptr_t)1));
+			_aligned_free((void*) ((uintptr_t) p & ~(uintptr_t) 1));
 		}
 	}
 	HeapFree(heap, 0, ctx->ptrs);
@@ -384,7 +385,7 @@ int jing_win_wepoll_ctl(HANDLE epfd, int socket, int op, uint32_t event_types,
 	} else {
 		struct epoll_event event = {0};
 		event.events             = event_types;
-		event.data.fd           = data;
+		event.data.fd            = data;
 		r                        = epoll_ctl(epfd, op, (SOCKET) socket, &event);
 	}
 	if (JING_UNLIKELY(r)) {

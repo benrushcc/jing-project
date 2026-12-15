@@ -68,6 +68,14 @@ public final class GeneratorSource {
         if (tmKind.isPrimitive() || (tmKind == TypeKind.ARRAY && AnnoUtil.castArrayType(tm).getComponentType().getKind().isPrimitive())) {
             return qualifiedName;
         }
+        if (tmKind == TypeKind.ARRAY) {
+            TypeMirror componentType = AnnoUtil.castArrayType(tm).getComponentType();
+            if (componentType.getKind() != TypeKind.DECLARED) {
+                throw new AnnotationProcessorException("unsupported array component type : " + qualifiedName);
+            }
+            TypeElement componentElement = AnnoUtil.castTypeElement(AnnoUtil.castDeclaredType(componentType).asElement());
+            return register(componentElement) + "[]";
+        }
         int firstGenericIndex = qualifiedName.indexOf('<');
         String rawName = firstGenericIndex == -1 ? qualifiedName : qualifiedName.substring(0, firstGenericIndex);
         String packageName = AnnoUtil.packageName(rawName);

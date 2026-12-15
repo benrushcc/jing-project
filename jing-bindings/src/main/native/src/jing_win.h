@@ -12,9 +12,9 @@ static_assert(sizeof(DWORD) == 4, "DWORD size mismatch");
 static_assert(sizeof(SOCKET) == 8, "SOCKET size mismatch");
 
 typedef struct {
-	void**  ptrs;
-	int  count;
-	int  capacity;
+	void** ptrs;
+	int count;
+	int capacity;
 } jing_win_alloc_ctx;
 
 JING_EXPORT_SYMBOL HANDLE jing_win_process_heap(void);
@@ -23,9 +23,12 @@ JING_EXPORT_SYMBOL jing_win_alloc_ctx* jing_win_new_alloc_ctx(HANDLE heap);
 
 JING_EXPORT_SYMBOL size_t jing_win_max_align(void);
 
-JING_EXPORT_SYMBOL void* jing_win_alloc(HANDLE heap, jing_win_alloc_ctx* ctx, size_t size);
+JING_EXPORT_SYMBOL void* jing_win_alloc(HANDLE heap, jing_win_alloc_ctx* ctx,
+                                        size_t size);
 
-JING_EXPORT_SYMBOL void* jing_win_aligned_alloc(HANDLE heap, jing_win_alloc_ctx* ctx, size_t size, size_t alignment);
+JING_EXPORT_SYMBOL void* jing_win_aligned_alloc(HANDLE heap,
+                                                jing_win_alloc_ctx* ctx,
+                                                size_t size, size_t alignment);
 
 JING_EXPORT_SYMBOL void jing_win_dealloc(HANDLE heap, jing_win_alloc_ctx* ctx);
 

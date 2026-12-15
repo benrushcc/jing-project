@@ -5,6 +5,7 @@ import io.jingproject.common.Os;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandles;
+import java.util.Objects;
 
 /**
  * takes the first two and last two bytes of the input to form a 4-byte int as the hash value.
@@ -21,10 +22,12 @@ public final class FourByteHasher implements Hasher {
 
     @Override
     public int hash(byte[] bytes, int from, int to) {
-        if (from < 0 || from > to || to > bytes.length) {
-            throw new IndexOutOfBoundsException("range [" + from + ", " + to + ") out of bounds for length : " + bytes.length);
-        }
+        Objects.requireNonNull(bytes, "bytes");
+        Objects.checkFromToIndex(from, to, bytes.length);
         int len = to - from;
+        if (len == 0) {
+            return 0;
+        }
         int i1 = bytes[from] & 0xFF;
         int i2 = len > 1 ? (bytes[from + 1] & 0xFF) : 0;
         int i3 = len > 2 ? (bytes[to - 1] & 0xFF) : 0;
@@ -34,10 +37,12 @@ public final class FourByteHasher implements Hasher {
 
     @Override
     public int hash(MemorySegment segment, long from, long to) {
-        if (from < 0 || from > to || to > segment.byteSize()) {
-            throw new IndexOutOfBoundsException("range [" + from + ", " + to + ") out of bounds for length : " + segment.byteSize());
-        }
+        Objects.requireNonNull(segment, "segment");
+        Objects.checkFromToIndex(from, to, segment.byteSize());
         long len = to - from;
+        if (len == 0L) {
+            return 0;
+        }
         int i1 = segment.get(ValueLayout.JAVA_BYTE, from) & 0xFF;
         int i2 = len > 1L ? (segment.get(ValueLayout.JAVA_BYTE, from + 1L) & 0xFF) : 0;
         int i3 = len > 2L ? (segment.get(ValueLayout.JAVA_BYTE, to - 1L) & 0xFF) : 0;

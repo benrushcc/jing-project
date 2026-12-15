@@ -318,7 +318,7 @@ public final class JsonDeserializerNode {
             case MAP -> processMap(hasValue, c);
             case DUMMY_OBJ -> processDummyObj(hasValue, c);
             case DUMMY_COL -> processDummyCol(hasValue, c);
-            default -> throw new AssertionError();
+            default -> throw new JsonDeserializerException("unexpected result");
         };
     }
 
@@ -359,7 +359,7 @@ public final class JsonDeserializerNode {
             case (byte) '"' -> c.deserializeString(firstByte);
             default -> c.skipNumber(firstByte);
         }
-        if(dummyIndex == c.option().maxDummyElements()) {
+        if(dummyIndex >= c.option().maxDummyElements()) {
             throw new JsonDeserializerException("exceeded max dummy elements limit : " + dummyIndex);
         }
         dummyIndex++;
@@ -367,17 +367,21 @@ public final class JsonDeserializerNode {
     }
 
     private void appendObjValue(Object value) {
+        if (fc.marshallInfos().get(marshallIndex).skipDeserializing()) {
+            return;
+        }
         builder.writeObject(marshallIndex, value);
     }
 
     private void setObjValue(JsonDeserializerContext c) {
         int total = fc.totalElements();
-        int required = c.option().ensureAllFieldsPresent() ? total : fc.primitiveElements();
+        int required = c.option().ensureAllFieldsPresent() ? fc.deserializableElements() : fc.primitiveElements();
         if(index != required) {
             List<MarshallInfo> marshallInfos = fc.marshallInfos();
             for(int i = 0; i < total; i++) {
                 MarshallInfo inf = marshallInfos.get(i);
-                if(!assignBitmap(i) && (c.option().ensureAllFieldsPresent() || inf.rawType().isPrimitive())) {
+                if(!inf.skipDeserializing() && !assignBitmap(i)
+                        && (c.option().ensureAllFieldsPresent() || inf.rawType().isPrimitive())) {
                     throw new JsonDeserializerException("missing field : " + inf.fieldName());
                 }
             }
@@ -392,7 +396,7 @@ public final class JsonDeserializerNode {
             if(lastValue != null) {
                 appendObjValue(lastValue);
             } else {
-                if(dummyIndex == c.option().maxDummyElements()) {
+                if(dummyIndex >= c.option().maxDummyElements()) {
                     throw new JsonDeserializerException("exceeded max dummy elements limit : " + dummyIndex);
                 }
                 dummyIndex++;
@@ -426,6 +430,7 @@ public final class JsonDeserializerNode {
 
     private JsonDeserializeResult objValueResult(byte firstByte, MarshallInfo inf, JsonDeserializerContext c) {
         marshallIndex = inf.index();
+        boolean skip = inf.skipDeserializing();
         if(assignBitmap(marshallIndex)) {
             throw new JsonDeserializerException("duplicate key : " + inf.mappedName());
         }
@@ -437,13 +442,13 @@ public final class JsonDeserializerNode {
         }
         if(firstByte == (byte) 'n') {
             c.deserializeNull();
-            if(c.option().ensureAllFieldsPresent()) {
+            if(c.option().ensureAllFieldsPresent() && !skip) {
                 index++;
             }
             return JsonDeserializeResult.Continue;
         }
         JsonDeserializeResult r = FUNC_TABLE[type].deserialize(firstByte, inf, c);
-        if (c.option().ensureAllFieldsPresent()) {
+        if (c.option().ensureAllFieldsPresent() && !skip) {
             index++;
         }
         if(r == JsonDeserializeResult.Continue) {
@@ -473,7 +478,7 @@ public final class JsonDeserializerNode {
     }
 
     private void appendArrValue(Object value, JsonDeserializerContext c) {
-        if(index == c.option().maxArrayElements()) {
+        if(index >= c.option().maxArrayElements()) {
             throw new JsonDeserializerException("too many array elements : " + index);
         }
         if(index == arr.length) {
@@ -532,12 +537,16 @@ public final class JsonDeserializerNode {
         }
         for( ; ; ) {
             byte firstByte = c.nextValuableByte();
-            r = func.deserialize(firstByte, c);
-            if(r != JsonDeserializeResult.Continue) {
-                return r;
+            if (firstByte == (byte) 'n') {
+                c.deserializeNull();
+                appendArrValue(null, c);
+            } else {
+                r = func.deserialize(firstByte, c);
+                if(r != JsonDeserializeResult.Continue) {
+                    return r;
+                }
+                appendArrValue(c.obj(), c);
             }
-            Object value = c.obj();
-            appendArrValue(value, c);
             r = arrSepResult(c);
             if(r != JsonDeserializeResult.Continue) {
                 return r;
@@ -546,7 +555,7 @@ public final class JsonDeserializerNode {
     }
 
     private void appendColValue(Object value, JsonDeserializerContext c) {
-        if(col.size() == c.option().maxArrayElements()) {
+        if(col.size() >= c.option().maxArrayElements()) {
             throw new JsonDeserializerException("too many array elements : " + col.size());
         }
         col.add(value);
@@ -593,11 +602,16 @@ public final class JsonDeserializerNode {
         }
         for( ; ; ) {
             byte firstByte = c.nextValuableByte();
-            r = func.deserialize(firstByte, c);
-            if(r != JsonDeserializeResult.Continue) {
-                return r;
+            if (firstByte == (byte) 'n') {
+                c.deserializeNull();
+                appendColValue(null, c);
+            } else {
+                r = func.deserialize(firstByte, c);
+                if(r != JsonDeserializeResult.Continue) {
+                    return r;
+                }
+                appendColValue(c.obj(), c);
             }
-            appendColValue(c.obj(), c);
             r = colSepResult(c);
             if(r != JsonDeserializeResult.Continue) {
                 return r;
@@ -606,10 +620,15 @@ public final class JsonDeserializerNode {
     }
 
     private void appendMapValue(Object value, JsonDeserializerContext c) {
-        if(map.size() == c.option().maxMapElements()) {
+        if (value == null) {
+            throw new JsonDeserializerException("map value must not be null");
+        }
+        if(map.size() >= c.option().maxMapElements()) {
             throw new JsonDeserializerException("too many map elements : " + map.size());
         }
-        map.put(key, value);
+        if (map.put(key, value) != null) {
+            throw new JsonDeserializerException("duplicate key : " + key);
+        }
     }
 
     private JsonDeserializeResult mapRoundResult(boolean hasValue, JsonDeserializerContext c) {
@@ -654,7 +673,12 @@ public final class JsonDeserializerNode {
         for( ; ; ) {
             byte firstByte = c.nextValuableByte();
             key = c.deserializeString(firstByte);
-            r = func.deserialize(c.skipColon(), c);
+            firstByte = c.skipColon();
+            if (firstByte == (byte) 'n') {
+                c.deserializeNull();
+                throw new JsonDeserializerException("map value must not be null");
+            }
+            r = func.deserialize(firstByte, c);
             if (r != JsonDeserializeResult.Continue) {
                 return r;
             }
@@ -669,7 +693,7 @@ public final class JsonDeserializerNode {
     private JsonDeserializeResult dummyRoundResult(boolean hasValue, boolean isObj, JsonDeserializerContext c) {
         byte firstByte = c.nextValuableByte();
         if(hasValue) {
-            if(dummyIndex == c.option().maxDummyElements()) {
+            if(dummyIndex >= c.option().maxDummyElements()) {
                 throw new JsonDeserializerException("too many dummy obj elements : " + dummyIndex);
             }
             dummyIndex++;
@@ -748,7 +772,7 @@ public final class JsonDeserializerNode {
             case MarshallUtil.LONG_TYPE -> builder.writeLong(marshallIndex, c.deserializeLong(firstByte));
             case MarshallUtil.FLOAT_TYPE -> builder.writeFloat(marshallIndex, c.deserializeFloat(firstByte));
             case MarshallUtil.DOUBLE_TYPE -> builder.writeDouble(marshallIndex, c.deserializeDouble(firstByte));
-            default -> throw new AssertionError();
+            default -> throw new JsonDeserializerException("unexpected result");
         }
     }
 

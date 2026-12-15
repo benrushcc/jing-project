@@ -257,7 +257,7 @@ builder.writeLong(2, 100L);
 User user = (User) facade.construct(builder);
 ```
 
-For classes, the builder wraps a pre-constructed instance (via no-arg constructor) and sets fields through `VarHandle`. For records, the builder accumulates values and calls the canonical constructor in `construct()`.
+For classes, the builder wraps a pre-constructed instance (via a compiler-generated implicit public no-arg constructor) and sets fields through `VarHandle`. For records, the builder accumulates values and calls the canonical constructor in `construct()`.
 
 ## Annotations
 
@@ -287,6 +287,7 @@ private String name;
 - `mappedName`: Override the serialized field name.
 - `skipSerializing`: Skip this field during serialization.
 - `skipDeserializing`: Skip this field during deserialization.
+- `skipDeserializing` is not allowed on primitive fields; it is only supported on reference fields.
 
 ## Type Transformer
 
@@ -360,7 +361,7 @@ For enums, the enum constants themselves **are** the fields — there is no sepa
 ## Constraints
 
 - Abstract classes cannot be annotated with `@Marshallable`.
-- Non-abstract classes must have a public no-arg constructor.
+- Non-abstract classes must rely on the compiler-generated implicit public no-arg constructor; explicit constructors are not supported.
 - Fields in regular classes must be non-final.
 - Generic fields are limited to at most 2 type parameters at the first level (e.g., `List<String>`, `Map<String, Integer>`). Nested generic types (e.g., `Map<List<X>, Y>`) are not supported.
 - Generic bean types (`Result<T>`, `Response<V>`, etc.) are not supported due to generic erasure. Use concrete, non-generic types instead.

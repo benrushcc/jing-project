@@ -27,6 +27,14 @@ public interface MarshallFacade {
     }
 
     /**
+     * returns the number of fields that participate in deserialization.
+     * fields marked with skipDeserializing are excluded.
+     */
+    default int deserializableElements() {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
      * look up info by the original java field name, null if not found
      */
     MarshallInfo marshallInfoByFieldName(String fieldName);

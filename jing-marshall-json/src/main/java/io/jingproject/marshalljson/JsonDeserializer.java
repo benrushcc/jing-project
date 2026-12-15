@@ -28,7 +28,9 @@ public final class JsonDeserializer {
         if (!context.validate()) {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
-        return context.deserializeByteArray(context.nextValuableByte());
+        byte[] result = context.deserializeByteArray(context.nextValuableByte());
+        context.commit();
+        return result;
     }
 
     public boolean[] deserializeBooleanArray(ReadBuffer readBuffer) {
@@ -39,7 +41,9 @@ public final class JsonDeserializer {
         if (!context.validate()) {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
-        return context.deserializeBooleanArray(context.nextValuableByte());
+        boolean[] result = context.deserializeBooleanArray(context.nextValuableByte());
+        context.commit();
+        return result;
     }
 
     public short[] deserializeShortArray(ReadBuffer readBuffer) {
@@ -50,7 +54,9 @@ public final class JsonDeserializer {
         if (!context.validate()) {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
-        return context.deserializeShortArray(context.nextValuableByte());
+        short[] result = context.deserializeShortArray(context.nextValuableByte());
+        context.commit();
+        return result;
     }
 
     public char[] deserializeCharArray(ReadBuffer readBuffer) {
@@ -61,7 +67,9 @@ public final class JsonDeserializer {
         if (!context.validate()) {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
-        return context.deserializeCharArray(context.nextValuableByte());
+        char[] result = context.deserializeCharArray(context.nextValuableByte());
+        context.commit();
+        return result;
     }
 
     public int[] deserializeIntArray(ReadBuffer readBuffer) {
@@ -72,7 +80,9 @@ public final class JsonDeserializer {
         if (!context.validate()) {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
-        return context.deserializeIntArray(context.nextValuableByte());
+        int[] result = context.deserializeIntArray(context.nextValuableByte());
+        context.commit();
+        return result;
     }
 
     public long[] deserializeLongArray(ReadBuffer readBuffer) {
@@ -83,7 +93,9 @@ public final class JsonDeserializer {
         if (!context.validate()) {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
-        return context.deserializeLongArray(context.nextValuableByte());
+        long[] result = context.deserializeLongArray(context.nextValuableByte());
+        context.commit();
+        return result;
     }
 
     public float[] deserializeFloatArray(ReadBuffer readBuffer) {
@@ -94,7 +106,9 @@ public final class JsonDeserializer {
         if (!context.validate()) {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
-        return context.deserializeFloatArray(context.nextValuableByte());
+        float[] result = context.deserializeFloatArray(context.nextValuableByte());
+        context.commit();
+        return result;
     }
 
     public double[] deserializeDoubleArray(ReadBuffer readBuffer) {
@@ -105,7 +119,9 @@ public final class JsonDeserializer {
         if (!context.validate()) {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
-        return context.deserializeDoubleArray(context.nextValuableByte());
+        double[] result = context.deserializeDoubleArray(context.nextValuableByte());
+        context.commit();
+        return result;
     }
 
     @SuppressWarnings("unchecked")
@@ -155,9 +171,17 @@ public final class JsonDeserializer {
             throw new JsonDeserializerException("not valid utf-8 content");
         }
         byte firstByte = context.nextValuableByte();
-        JsonDeserializeFunc builtinDeserializeArrayFunc = JsonDeserializerContext.builtinDeserializeArrayFunc(componentType.arrayType());
+        Class<?> arrayType = componentType.arrayType();
+        JsonDeserializeFunc builtinDeserializeArrayFunc = JsonDeserializerContext.builtinDeserializeArrayFunc(arrayType);
         if(builtinDeserializeArrayFunc != null) {
             JsonDeserializeResult _ = builtinDeserializeArrayFunc.deserialize(firstByte, context);
+            context.commit();
+            return (T[]) context.obj();
+        }
+        JsonDeserializeFunc customArrFunc = context.option().customArrFunc(arrayType);
+        if (customArrFunc != null) {
+            customArrFunc.deserialize(firstByte, context);
+            context.commit();
             return (T[]) context.obj();
         }
         JsonDeserializerContext.checkArrayStart(firstByte);
@@ -221,6 +245,9 @@ public final class JsonDeserializer {
         }
         if(valueType.isPrimitive()) {
             throw new JsonDeserializerException("primitive type shouldn't be used as parameters : " + valueType.getName());
+        }
+        if(valueType.isArray() && valueType.getComponentType().isArray()) {
+            throw new JsonDeserializerException("multi dimensional array not supported : " + valueType.getName());
         }
         if(valueType.getTypeParameters().length > 0) {
             throw new JsonDeserializerException("generic value type are not supported : " + valueType.getName());
@@ -319,7 +346,7 @@ public final class JsonDeserializer {
                 r.initDummyCol();
                 yield r;
             }
-            default -> throw new AssertionError();
+            default -> throw new JsonDeserializerException("unexpected result");
         };
     }
 }

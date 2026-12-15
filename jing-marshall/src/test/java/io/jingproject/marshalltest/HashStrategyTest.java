@@ -4,6 +4,7 @@ import io.jingproject.marshall.hash.*;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.lang.foreign.MemorySegment;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -71,6 +72,25 @@ public class HashStrategyTest {
             hashes.clear();
         }
         return new CollisionResult(maxCollisions, collisionTimes, collisionTimes * 100.0 / BATCH);
+    }
+
+    @Test
+    public void testHasherBoundsAndEmptySlice() {
+        Hasher[] hashers = {LENGTH_HASHER, ONEBYTE_HASHER, TWOBYTE_HASHER, THREEBYTE_HASHER,
+                FOURBYTE_HASHER, SUM_HASHER, FNV_HASHER};
+        byte[] bytes = {1, 2, 3, 4};
+        MemorySegment segment = MemorySegment.ofArray(bytes);
+        for (Hasher hasher : hashers) {
+            Assertions.assertEquals(0, hasher.hash(new byte[0]));
+            Assertions.assertEquals(0, hasher.hash(bytes, 1, 1));
+            Assertions.assertEquals(0, hasher.hash(segment, 1, 1));
+            Assertions.assertThrows(IndexOutOfBoundsException.class, () -> hasher.hash(bytes, 2, 1));
+            Assertions.assertThrows(IndexOutOfBoundsException.class, () -> hasher.hash(bytes, 0, 5));
+            Assertions.assertThrows(IndexOutOfBoundsException.class, () -> hasher.hash(segment, 2, 1));
+            Assertions.assertThrows(NullPointerException.class, () -> hasher.hash((byte[]) null));
+            Assertions.assertThrows(NullPointerException.class, () -> hasher.hash((MemorySegment) null));
+            Assertions.assertThrows(NullPointerException.class, () -> hasher.hash((String) null));
+        }
     }
 
     @Test

@@ -7,5 +7,5 @@ public interface NetHandlerFacade {
 
     int mask();
 
-    Object newHandler();
+    NetHandler<?> newHandler(Ch ch);
 }

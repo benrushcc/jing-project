@@ -6,7 +6,8 @@ import io.jingproject.ffm.Libs;
 import java.util.Objects;
 
 public final class NetOps {
-    private static final NetBindings NET_BINDINGS = Objects.requireNonNull(Libs.impl(NetBindings.class), "cannot initialize net bindings");
+    private static final NetBindings NET_BINDINGS =
+            Objects.requireNonNull(Libs.impl(NetBindings.class), "cannot initialize net bindings");
     private static final int CONNECT_BLOCK_CODE = NET_BINDINGS.connectBlockCode();
     private static final int SEND_BLOCK_CODE = NET_BINDINGS.sendBlockCode();
     private static final int AF_INET_CODE = NET_BINDINGS.afInetCode();
@@ -23,6 +24,7 @@ public final class NetOps {
     private static final int IPV6_V6ONLY_CODE = NET_BINDINGS.ipv6OnlyCode();
     private static final int SO_RCVBUF_CODE = NET_BINDINGS.soRcvbufCode();
     private static final int SO_SNDBUF_CODE = NET_BINDINGS.soSndbufCode();
+    private static final int UDS_LEN = NET_BINDINGS.udsLen();
 
     private NetOps() {
         throw new UnsupportedOperationException("utility class");
@@ -136,6 +138,11 @@ public final class NetOps {
         return NET_BINDINGS.send(socket, buf, len);
     }
 
+    // shuts down only the tcp write side and leaves the read side active until peer close or timeout.
+    public static int shutdownWrite(int socket) {
+        return NET_BINDINGS.shutdown(socket);
+    }
+
     public static int recvfrom(int socket, long buf, int len, long addr) {
         return NET_BINDINGS.recvfrom(socket, buf, len, addr);
     }
@@ -143,8 +150,6 @@ public final class NetOps {
     public static int sendto(int socket, long buf, int len, long addr) {
         return NET_BINDINGS.sendto(socket, buf, len, addr);
     }
-
-    private static final int UDS_LEN = NET_BINDINGS.udsLen();
 
     public static int udsLen() {
         return UDS_LEN;

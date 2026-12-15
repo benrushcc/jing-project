@@ -1,6 +1,6 @@
 package io.jingproject.marshallcbor;
 
-public value record CborText(String value) implements CborValue {
+public value record CborText(String value) implements CborPrimitiveType {
 
     public CborText {
         if (value == null) {

@@ -256,6 +256,22 @@ public class JsonSerializationTest {
     }
 
     @Test
+    public void testSerializeMapWithNullEntryRejected() {
+        Map<String, Integer> map = new HashMap<>();
+        map.put("a", 1);
+        map.put("b", null);
+        JsonSerializerException ex = Assertions.assertThrows(JsonSerializerException.class,
+                () -> JSON_SERIALIZER.serializeMap(map, String.class, Integer.class, new HeapWriteBuffer(SIZE)));
+        Assertions.assertEquals("map value must not be null", ex.getMessage());
+
+        map.clear();
+        map.put(null, 1);
+        ex = Assertions.assertThrows(JsonSerializerException.class,
+                () -> JSON_SERIALIZER.serializeMap(map, String.class, Integer.class, new HeapWriteBuffer(SIZE)));
+        Assertions.assertEquals("map key must not be null", ex.getMessage());
+    }
+
+    @Test
     public void testSerializeSimpleArray() {
         String[] strings = {"abc", "你好", "hello world"};
         HeapWriteBuffer writeBuffer = new HeapWriteBuffer(SIZE);

@@ -1,7 +1,8 @@
 package io.jingproject.marshall;
 
-import io.jingproject.common.Utils;
 import io.jingproject.common.anno.ProcessorApi;
+
+import java.lang.reflect.Array;
 
 @ProcessorApi
 public interface MarshallTransformerFacade {
@@ -20,12 +21,12 @@ public interface MarshallTransformerFacade {
         if(o == null) {
             throw new IllegalArgumentException("custom array must not be null");
         }
-        if(o.length == 0) {
-            return Utils.emptyObjectArray();
-        }
-        Object[] r = new Object[o.length];
+        Object[] r = (Object[]) Array.newInstance(builtinType(), o.length);
         for(int i = 0; i < o.length; i++) {
-            r[i] = toBuiltin(o[i]);
+            Object value = o[i];
+            if(value != null) {
+                r[i] = toBuiltin(value);
+            }
         }
         return r;
     }
@@ -34,12 +35,12 @@ public interface MarshallTransformerFacade {
         if(o == null) {
             throw new IllegalArgumentException("builtin array must not be null");
         }
-        if(o.length == 0) {
-            return Utils.emptyObjectArray();
-        }
-        Object[] r = new Object[o.length];
+        Object[] r = (Object[]) Array.newInstance(customType(), o.length);
         for(int i = 0; i < o.length; i++) {
-            r[i] = toCustom(o[i]);
+            Object value = o[i];
+            if(value != null) {
+                r[i] = toCustom(value);
+            }
         }
         return r;
     }

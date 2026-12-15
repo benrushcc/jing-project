@@ -78,4 +78,24 @@ public final class NetHandlers {
     public static NetHandlerFacade uoFacade(Class<?> implType) {
         return UO.get(implType);
     }
+
+    public static NetHandlerFacade facade(Class<?> implType) {
+        NetHandlerFacade facade = SI.get(implType);
+        if (facade == null) {
+            facade = SO.get(implType);
+        }
+        if (facade == null) {
+            facade = TI.get(implType);
+        }
+        if (facade == null) {
+            facade = TO.get(implType);
+        }
+        if (facade == null) {
+            facade = UI.get(implType);
+        }
+        if (facade == null) {
+            facade = UO.get(implType);
+        }
+        return facade;
+    }
 }

@@ -16,7 +16,7 @@ int jing_net_init(void) {
 	WSADATA wsa_data;
 	return WSAStartup(MAKEWORD(2, 2), &wsa_data);
 #else
-    return 0;
+	return 0;
 #endif
 }
 
@@ -97,7 +97,22 @@ int jing_closesocket(int socket) {
 #if defined(JING_OS_WINDOWS) && JING_OS_WINDOWS
 	int r = closesocket(INT_TO_JING_SOCKET(socket));
 #else
-    int r = close(INT_TO_JING_SOCKET(socket));
+	int r = close(INT_TO_JING_SOCKET(socket));
+#endif
+	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
+		int err = JING_NET_ERR;
+		return -err;
+	}
+	return r;
+}
+
+// shuts down only the write side so the read side remains active until peer
+// close or timeout.
+int jing_shutdown(int socket) {
+#if defined(JING_OS_WINDOWS) && JING_OS_WINDOWS
+	int r = shutdown(INT_TO_JING_SOCKET(socket), SD_SEND);
+#else
+	int r = shutdown(INT_TO_JING_SOCKET(socket), SHUT_WR);
 #endif
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
@@ -107,8 +122,9 @@ int jing_closesocket(int socket) {
 }
 
 int jing_set_sock_opt(int socket, int level, int opt, int val) {
-    JING_SOCKLEN optlen = (JING_SOCKLEN) sizeof(int);
-	int r = setsockopt(INT_TO_JING_SOCKET(socket), level, opt, JING_SETOPT_PTR(&val), optlen);
+	JING_SOCKLEN optlen = (JING_SOCKLEN) sizeof(int);
+	int r               = setsockopt(INT_TO_JING_SOCKET(socket), level, opt,
+	                                 JING_SETOPT_PTR(&val), optlen);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -117,20 +133,15 @@ int jing_set_sock_opt(int socket, int level, int opt, int val) {
 }
 
 int jing_get_err_opt(int socket) {
-    int v = 0;
-    JING_SOCKLEN optlen = (JING_SOCKLEN) sizeof(v);
-    int r = getsockopt(
-        INT_TO_JING_SOCKET(socket),
-        SOL_SOCKET,
-        SO_ERROR,
-        JING_GETOPT_PTR(&v),
-        &optlen
-    );
-    if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
-        int err = JING_NET_ERR;
+	int v               = 0;
+	JING_SOCKLEN optlen = (JING_SOCKLEN) sizeof(v);
+	int r = getsockopt(INT_TO_JING_SOCKET(socket), SOL_SOCKET, SO_ERROR,
+	                   JING_GETOPT_PTR(&v), &optlen);
+	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
+		int err = JING_NET_ERR;
 		return -err;
-    }
-    return v;
+	}
+	return v;
 }
 
 int jing_set_nonblocking(int socket) {
@@ -138,24 +149,24 @@ int jing_set_nonblocking(int socket) {
 	u_long yes = 1;
 	int r      = ioctlsocket(INT_TO_JING_SOCKET(socket), FIONBIO, &yes);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
-        int err = JING_NET_ERR;
+		int err = JING_NET_ERR;
 		return -err;
-    }
+	}
 	return r;
 #else
-    int flag = fcntl(INT_TO_JING_SOCKET(socket), F_GETFL, 0);
+	int flag = fcntl(INT_TO_JING_SOCKET(socket), F_GETFL, 0);
 	if (JING_UNLIKELY(flag == -1)) {
-        int err = JING_NET_ERR;
+		int err = JING_NET_ERR;
 		return -err;
-    }
-	if(flag & O_NONBLOCK) {
+	}
+	if (flag & O_NONBLOCK) {
 		return 0;
 	}
 	int r = fcntl(INT_TO_JING_SOCKET(socket), F_SETFL, flag | O_NONBLOCK);
 	if (JING_UNLIKELY(r == -1)) {
-        int err = JING_NET_ERR;
+		int err = JING_NET_ERR;
 		return -err;
-    }
+	}
 	return r;
 #endif
 }
@@ -165,8 +176,8 @@ int jing_bind(int socket, const jing_addr* addr) {
 	JING_SOCKLEN ss_len;
 	if (addr->type == AF_INET) {
 		struct sockaddr_in* ipv4 = (struct sockaddr_in*) &ss;
-		ipv4->sin_family = AF_INET;
-		ipv4->sin_port = htons((u_short) addr->port);
+		ipv4->sin_family         = AF_INET;
+		ipv4->sin_port           = htons((u_short) addr->port);
 		if (addr->ip[0] == '\0') {
 			ipv4->sin_addr.s_addr = htonl(INADDR_ANY);
 		} else {
@@ -182,8 +193,8 @@ int jing_bind(int socket, const jing_addr* addr) {
 		ss_len = (JING_SOCKLEN) sizeof(*ipv4);
 	} else if (addr->type == AF_INET6) {
 		struct sockaddr_in6* ipv6 = (struct sockaddr_in6*) &ss;
-		ipv6->sin6_family = AF_INET6;
-		ipv6->sin6_port = htons((u_short) addr->port);
+		ipv6->sin6_family         = AF_INET6;
+		ipv6->sin6_port           = htons((u_short) addr->port);
 		if (addr->ip[0] == '\0') {
 			ipv6->sin6_addr = in6addr_any;
 		} else {
@@ -200,7 +211,8 @@ int jing_bind(int socket, const jing_addr* addr) {
 	} else {
 		return -JING_ERR_AFNOSUPPORT;
 	}
-	int r = bind(INT_TO_JING_SOCKET(socket), (const struct sockaddr*) &ss, ss_len);
+	int r =
+	    bind(INT_TO_JING_SOCKET(socket), (const struct sockaddr*) &ss, ss_len);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -209,7 +221,7 @@ int jing_bind(int socket, const jing_addr* addr) {
 }
 
 int jing_listen(int socket, int backlog) {
-	if(backlog <= 0) {
+	if (backlog <= 0) {
 		backlog = SOMAXCONN;
 	}
 	int r = listen(INT_TO_JING_SOCKET(socket), backlog);
@@ -222,8 +234,9 @@ int jing_listen(int socket, int backlog) {
 
 int jing_accept(int socket, jing_addr* addr) {
 	struct sockaddr_storage ss = {0};
-	JING_SOCKLEN ss_len = (JING_SOCKLEN) sizeof(ss);
-	JING_SOCKET conn = accept(INT_TO_JING_SOCKET(socket), (struct sockaddr*) &ss, &ss_len);
+	JING_SOCKLEN ss_len        = (JING_SOCKLEN) sizeof(ss);
+	JING_SOCKET conn =
+	    accept(INT_TO_JING_SOCKET(socket), (struct sockaddr*) &ss, &ss_len);
 	if (JING_UNLIKELY(conn == JING_INVALID_SOCKET)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -233,8 +246,8 @@ int jing_accept(int socket, jing_addr* addr) {
 	memset(addr->ip, 0, sizeof(addr->ip));
 	if (ss.ss_family == AF_INET) {
 		const struct sockaddr_in* ipv4 = (const struct sockaddr_in*) &ss;
-		if (inet_ntop(AF_INET, &ipv4->sin_addr, addr->ip,
-		              sizeof(addr->ip)) != NULL) {
+		if (inet_ntop(AF_INET, &ipv4->sin_addr, addr->ip, sizeof(addr->ip)) !=
+		    NULL) {
 			addr->port = (int) ntohs(ipv4->sin_port);
 		}
 		addr->type = AF_INET;
@@ -243,8 +256,7 @@ int jing_accept(int socket, jing_addr* addr) {
 		if (IN6_IS_ADDR_V4MAPPED(&ipv6->sin6_addr)) {
 			struct in_addr v4;
 			memcpy(&v4, &ipv6->sin6_addr.s6_addr[12], 4);
-			if (inet_ntop(AF_INET, &v4, addr->ip,
-			              sizeof(addr->ip)) != NULL) {
+			if (inet_ntop(AF_INET, &v4, addr->ip, sizeof(addr->ip)) != NULL) {
 				addr->port = (int) ntohs(ipv6->sin6_port);
 			}
 			addr->type = AF_INET;
@@ -264,12 +276,12 @@ int jing_connect(int socket, const jing_addr* addr) {
 	JING_SOCKLEN ss_len;
 	if (addr->type == AF_INET) {
 		struct sockaddr_in* ipv4 = (struct sockaddr_in*) &ss;
-		ipv4->sin_family = AF_INET;
-		ipv4->sin_port = htons((u_short) addr->port);
+		ipv4->sin_family         = AF_INET;
+		ipv4->sin_port           = htons((u_short) addr->port);
 		int r = inet_pton(AF_INET, addr->ip, &ipv4->sin_addr);
 		if (JING_UNLIKELY(r == -1)) {
 			int err = JING_NET_ERR;
-		    return -err;
+			return -err;
 		}
 		if (JING_UNLIKELY(r == 0)) {
 			return -JING_ERR_INVAL;
@@ -277,12 +289,12 @@ int jing_connect(int socket, const jing_addr* addr) {
 		ss_len = (JING_SOCKLEN) sizeof(*ipv4);
 	} else if (addr->type == AF_INET6) {
 		struct sockaddr_in6* ipv6 = (struct sockaddr_in6*) &ss;
-		ipv6->sin6_family = AF_INET6;
-		ipv6->sin6_port = htons((uint16_t) addr->port);
+		ipv6->sin6_family         = AF_INET6;
+		ipv6->sin6_port           = htons((uint16_t) addr->port);
 		int r = inet_pton(AF_INET6, addr->ip, &ipv6->sin6_addr);
 		if (JING_UNLIKELY(r == -1)) {
 			int err = JING_NET_ERR;
-		    return -err;
+			return -err;
 		}
 		if (JING_UNLIKELY(r == 0)) {
 			return -JING_ERR_INVAL;
@@ -291,7 +303,8 @@ int jing_connect(int socket, const jing_addr* addr) {
 	} else {
 		return -JING_ERR_AFNOSUPPORT;
 	}
-	int r = connect(INT_TO_JING_SOCKET(socket), (const struct sockaddr*) &ss, ss_len);
+	int r = connect(INT_TO_JING_SOCKET(socket), (const struct sockaddr*) &ss,
+	                ss_len);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -300,12 +313,7 @@ int jing_connect(int socket, const jing_addr* addr) {
 }
 
 int jing_recv(int socket, char* buf, int len) {
-	int r = (int) recv(
-        INT_TO_JING_SOCKET(socket),
-        buf,
-        (JING_SIZE) len,
-        0
-    );
+	int r = (int) recv(INT_TO_JING_SOCKET(socket), buf, (JING_SIZE) len, 0);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -314,12 +322,7 @@ int jing_recv(int socket, char* buf, int len) {
 }
 
 int jing_send(int socket, const char* buf, int len) {
-	int r = (int) send(
-        INT_TO_JING_SOCKET(socket),
-        buf,
-        (JING_SIZE) len,
-        0
-    );
+	int r = (int) send(INT_TO_JING_SOCKET(socket), buf, (JING_SIZE) len, 0);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -329,15 +332,9 @@ int jing_send(int socket, const char* buf, int len) {
 
 int jing_recvfrom(int socket, char* buf, int len, jing_addr* addr) {
 	struct sockaddr_storage ss = {0};
-	JING_SOCKLEN ss_len = (JING_SOCKLEN) sizeof(ss);
-	int r = (int) recvfrom(
-        INT_TO_JING_SOCKET(socket),
-        buf,
-        (JING_SIZE) len,
-        0,
-        (struct sockaddr*)&ss,
-        &ss_len
-    );
+	JING_SOCKLEN ss_len        = (JING_SOCKLEN) sizeof(ss);
+	int r = (int) recvfrom(INT_TO_JING_SOCKET(socket), buf, (JING_SIZE) len, 0,
+	                       (struct sockaddr*) &ss, &ss_len);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -347,8 +344,8 @@ int jing_recvfrom(int socket, char* buf, int len, jing_addr* addr) {
 	memset(addr->ip, 0, sizeof(addr->ip));
 	if (ss.ss_family == AF_INET) {
 		const struct sockaddr_in* ipv4 = (const struct sockaddr_in*) &ss;
-		if (inet_ntop(AF_INET, &ipv4->sin_addr, addr->ip,
-		              sizeof(addr->ip)) != NULL) {
+		if (inet_ntop(AF_INET, &ipv4->sin_addr, addr->ip, sizeof(addr->ip)) !=
+		    NULL) {
 			addr->port = (int) ntohs(ipv4->sin_port);
 		}
 		addr->type = AF_INET;
@@ -357,8 +354,7 @@ int jing_recvfrom(int socket, char* buf, int len, jing_addr* addr) {
 		if (IN6_IS_ADDR_V4MAPPED(&ipv6->sin6_addr)) {
 			struct in_addr v4;
 			memcpy(&v4, &ipv6->sin6_addr.s6_addr[12], 4);
-			if (inet_ntop(AF_INET, &v4, addr->ip,
-			              sizeof(addr->ip)) != NULL) {
+			if (inet_ntop(AF_INET, &v4, addr->ip, sizeof(addr->ip)) != NULL) {
 				addr->port = (int) ntohs(ipv6->sin6_port);
 			}
 			addr->type = AF_INET;
@@ -373,14 +369,13 @@ int jing_recvfrom(int socket, char* buf, int len, jing_addr* addr) {
 	return r;
 }
 
-int jing_sendto(int socket, const char* buf, int len,
-                    const jing_addr* addr) {
+int jing_sendto(int socket, const char* buf, int len, const jing_addr* addr) {
 	struct sockaddr_storage ss = {0};
 	JING_SOCKLEN ss_len;
 	if (addr->type == AF_INET) {
 		struct sockaddr_in* ipv4 = (struct sockaddr_in*) &ss;
-		ipv4->sin_family = AF_INET;
-		ipv4->sin_port = htons((uint16_t) addr->port);
+		ipv4->sin_family         = AF_INET;
+		ipv4->sin_port           = htons((uint16_t) addr->port);
 		int r = inet_pton(AF_INET, addr->ip, &ipv4->sin_addr);
 		if (JING_UNLIKELY(r == -1)) {
 			int err = JING_NET_ERR;
@@ -392,8 +387,8 @@ int jing_sendto(int socket, const char* buf, int len,
 		ss_len = (JING_SOCKLEN) sizeof(*ipv4);
 	} else if (addr->type == AF_INET6) {
 		struct sockaddr_in6* ipv6 = (struct sockaddr_in6*) &ss;
-		ipv6->sin6_family = AF_INET6;
-		ipv6->sin6_port = htons((uint16_t) addr->port);
+		ipv6->sin6_family         = AF_INET6;
+		ipv6->sin6_port           = htons((uint16_t) addr->port);
 		int r = inet_pton(AF_INET6, addr->ip, &ipv6->sin6_addr);
 		if (JING_UNLIKELY(r == -1)) {
 			int err = JING_NET_ERR;
@@ -406,14 +401,8 @@ int jing_sendto(int socket, const char* buf, int len,
 	} else {
 		return -JING_ERR_AFNOSUPPORT;
 	}
-	int r = (int) sendto(
-        INT_TO_JING_SOCKET(socket),
-        buf,
-        (JING_SIZE) len,
-        0,
-        (const struct sockaddr*)&ss,
-        ss_len
-    );
+	int r = (int) sendto(INT_TO_JING_SOCKET(socket), buf, (JING_SIZE) len, 0,
+	                     (const struct sockaddr*) &ss, ss_len);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -422,15 +411,18 @@ int jing_sendto(int socket, const char* buf, int len,
 }
 
 int jing_uds_len(void) {
-	return (sizeof(((struct sockaddr_un *)0)->sun_path));
+	return (sizeof(((struct sockaddr_un*) 0)->sun_path));
 }
 
 int jing_uds_bind(int socket, const char* addr) {
 	struct sockaddr_un un = {0};
-	un.sun_family = AF_UNIX;
+	un.sun_family         = AF_UNIX;
 	memcpy(un.sun_path, addr, sizeof(un.sun_path));
-	JING_SOCKLEN  addr_len = (JING_SOCKLEN) (offsetof(struct sockaddr_un, sun_path) + sizeof(un.sun_path));
-	int r = bind(INT_TO_JING_SOCKET(socket), (const struct sockaddr*) &un, addr_len);
+	JING_SOCKLEN addr_len =
+	    (JING_SOCKLEN) (offsetof(struct sockaddr_un, sun_path) +
+	                    sizeof(un.sun_path));
+	int r = bind(INT_TO_JING_SOCKET(socket), (const struct sockaddr*) &un,
+	             addr_len);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;
@@ -440,10 +432,13 @@ int jing_uds_bind(int socket, const char* addr) {
 
 int jing_uds_connect(int socket, const char* addr) {
 	struct sockaddr_un un = {0};
-	un.sun_family = AF_UNIX;
+	un.sun_family         = AF_UNIX;
 	memcpy(un.sun_path, addr, sizeof(un.sun_path));
-	JING_SOCKLEN addr_len = (JING_SOCKLEN) (offsetof(struct sockaddr_un, sun_path) + sizeof(un.sun_path));
-	int r = connect(INT_TO_JING_SOCKET(socket), (const struct sockaddr*) &un, addr_len);
+	JING_SOCKLEN addr_len =
+	    (JING_SOCKLEN) (offsetof(struct sockaddr_un, sun_path) +
+	                    sizeof(un.sun_path));
+	int r = connect(INT_TO_JING_SOCKET(socket), (const struct sockaddr*) &un,
+	                addr_len);
 	if (JING_UNLIKELY(r == JING_SOCKET_ERROR)) {
 		int err = JING_NET_ERR;
 		return -err;

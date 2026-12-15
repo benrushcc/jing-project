@@ -25,19 +25,19 @@ public final class JsonDeserializerOption {
 
     static {
         if (MAX_EMPTY_SIZE <= MIN_EMPTY_SIZE) {
-            throw new IllegalArgumentException("max empty size too small : " + MAX_EMPTY_SIZE);
+            throw new JsonDeserializerException("max empty size too small : " + MAX_EMPTY_SIZE);
         }
         if (MAX_NUMBER_SIZE <= MIN_NUMBER_SIZE) {
-            throw new IllegalArgumentException("max number size too small : " + MAX_NUMBER_SIZE);
+            throw new JsonDeserializerException("max number size too small : " + MAX_NUMBER_SIZE);
         }
         if (MAX_STRING_SIZE <= MIN_STRING_SIZE) {
-            throw new IllegalArgumentException("max string size too small : " + MAX_STRING_SIZE);
+            throw new JsonDeserializerException("max string size too small : " + MAX_STRING_SIZE);
         }
         if (MAX_ARRAY_SIZE <= MIN_ARRAY_SIZE) {
-            throw new IllegalArgumentException("max array size too small : " + MAX_ARRAY_SIZE);
+            throw new JsonDeserializerException("max array size too small : " + MAX_ARRAY_SIZE);
         }
         if (MAX_MAP_SIZE <= MIN_MAP_SIZE) {
-            throw new IllegalArgumentException("max map size too small : " + MAX_MAP_SIZE);
+            throw new JsonDeserializerException("max map size too small : " + MAX_MAP_SIZE);
         }
     }
 
@@ -77,12 +77,12 @@ public final class JsonDeserializerOption {
         return new Builder();
     }
 
-    public JsonDeserializeFunc customFunc(Class<?> clazz) {
-        return customFuncMap.get(clazz);
+    public JsonDeserializeFunc customFunc(Class<?> type) {
+        return customFuncMap.get(type);
     }
 
-    public JsonDeserializeFunc customArrFunc(Class<?> clazz) {
-        return customArrFuncMap.get(clazz);
+    public JsonDeserializeFunc customArrFunc(Class<?> arrType) {
+        return customArrFuncMap.get(arrType);
     }
 
     public boolean ensureAllFieldsPresent() {
@@ -135,34 +135,34 @@ public final class JsonDeserializerOption {
 
         public Builder setTransformerClasses(Class<?>... transformerClasses) {
             if (transformerClasses == null || transformerClasses.length == 0) {
-                throw new IllegalArgumentException("transformers must not be null or empty");
+                throw new JsonDeserializerException("transformers must not be null or empty");
             }
             for (Class<?> c : transformerClasses) {
                 if (c == null) {
-                    throw new IllegalArgumentException("transformer must not be null");
+                    throw new JsonDeserializerException("transformer must not be null");
                 }
                 MarshallTransformerFacade tfc = Marshalls.marshallTransformerFacade(c);
                 if (tfc == null) {
-                    throw new IllegalArgumentException("transformer not found : " + c.getName());
+                    throw new JsonDeserializerException("transformer not found : " + c.getName());
                 }
                 Class<?> customType = tfc.customType();
                 for (MarshallTransformerFacade m : tfcs) {
                     if (m.customType().equals(customType)) {
-                        throw new IllegalArgumentException("custom type already exists : " + customType.getName());
+                        throw new JsonDeserializerException("custom type already exists : " + customType.getName());
                     }
                 }
                 // primitive types are not supported in generics, array types are not supported in transformers, so we don't need to double-check them
                 if (JsonDeserializerContext.builtinDeserializeObjFunc(customType) != null) {
-                    throw new IllegalArgumentException("cannot override builtin type : " + customType.getName());
+                    throw new JsonDeserializerException("cannot override builtin type : " + customType.getName());
                 }
                 // custom type has value semantics, which is feasible for enums, but absolutely not for marshallable beans
                 if (Marshalls.beanMarshallFacade(customType) != null) {
-                    throw new IllegalArgumentException("custom type can not be marshallable : " + customType.getName());
+                    throw new JsonDeserializerException("custom type can not be marshallable : " + customType.getName());
                 }
                 // builtin type must be an implementation class of JsonPrimitiveType
                 Class<?> builtinType = tfc.builtinType();
                 if (!JsonPrimitiveType.class.isAssignableFrom(builtinType)) {
-                    throw new IllegalArgumentException("builtinType not implementing JsonPrimitiveType interface : " + builtinType.getName());
+                    throw new JsonDeserializerException("builtinType not implementing JsonPrimitiveType interface : " + builtinType.getName());
                 }
                 tfcs.add(tfc);
             }
@@ -176,7 +176,7 @@ public final class JsonDeserializerOption {
 
         public Builder setMaxEmptyBytes(int maxEmptyBytes) {
             if (maxEmptyBytes < MIN_EMPTY_SIZE || maxEmptyBytes > MAX_EMPTY_SIZE) {
-                throw new IllegalArgumentException("maxEmptyBytes out of range : " + maxEmptyBytes);
+                throw new JsonDeserializerException("maxEmptyBytes out of range : " + maxEmptyBytes);
             }
             this.maxEmptyBytes = maxEmptyBytes;
             return this;
@@ -184,7 +184,7 @@ public final class JsonDeserializerOption {
 
         public Builder setMaxNumberBytes(int maxNumberBytes) {
             if (maxNumberBytes < MIN_NUMBER_SIZE || maxNumberBytes > MAX_NUMBER_SIZE) {
-                throw new IllegalArgumentException("maxNumberBytes out of range : " + maxNumberBytes);
+                throw new JsonDeserializerException("maxNumberBytes out of range : " + maxNumberBytes);
             }
             this.maxNumberBytes = maxNumberBytes;
             return this;
@@ -192,7 +192,7 @@ public final class JsonDeserializerOption {
 
         public Builder setMaxStringBytes(int maxStringBytes) {
             if (maxStringBytes < MIN_STRING_SIZE || maxStringBytes > MAX_STRING_SIZE) {
-                throw new IllegalArgumentException("maxStringBytes out of range : " + maxStringBytes);
+                throw new JsonDeserializerException("maxStringBytes out of range : " + maxStringBytes);
             }
             this.maxStringBytes = maxStringBytes;
             return this;
@@ -200,7 +200,7 @@ public final class JsonDeserializerOption {
 
         public Builder setMaxArrayElements(int maxArrayElements) {
             if (maxArrayElements < MIN_ARRAY_SIZE || maxArrayElements > MAX_ARRAY_SIZE) {
-                throw new IllegalArgumentException("maxArrayElements out of range : " + maxArrayElements);
+                throw new JsonDeserializerException("maxArrayElements out of range : " + maxArrayElements);
             }
             this.maxArrayElements = maxArrayElements;
             return this;
@@ -208,20 +208,23 @@ public final class JsonDeserializerOption {
 
         public Builder setMaxMapElements(int maxMapElements) {
             if (maxMapElements < MIN_MAP_SIZE || maxMapElements > MAX_MAP_SIZE) {
-                throw new IllegalArgumentException("maxMapElements out of range : " + maxMapElements);
+                throw new JsonDeserializerException("maxMapElements out of range : " + maxMapElements);
             }
             this.maxMapElements = maxMapElements;
             return this;
         }
 
         public Builder setMaxDummyElements(int maxDummyElements) {
+            if (maxDummyElements < 0) {
+                throw new JsonDeserializerException("maxDummyElements out of range : " + maxDummyElements);
+            }
             this.maxDummyElements = maxDummyElements;
             return this;
         }
 
         public Builder setMaxNestedSize(int maxNestedSize) {
             if (maxNestedSize < JsonDeserializer.INITIAL_SIZE || maxNestedSize > JsonDeserializer.MAX_SIZE) {
-                throw new IllegalArgumentException("maxNestedSize out of range : " + maxNestedSize);
+                throw new JsonDeserializerException("maxNestedSize out of range : " + maxNestedSize);
             }
             this.maxNestedSize = maxNestedSize;
             return this;
@@ -229,7 +232,7 @@ public final class JsonDeserializerOption {
 
         public Builder setCharBufferSize(int charBufferSize) {
             if (charBufferSize < JsonDeserializerContext.CHAR_BUFFER_INITIAL_SIZE) {
-                throw new IllegalArgumentException("charBufferSize out of range : " + charBufferSize);
+                throw new JsonDeserializerException("charBufferSize out of range : " + charBufferSize);
             }
             this.charBufferSize = (Math.addExact(charBufferSize, ByteVector.SPECIES_MAX.length() - 1)) & -ByteVector.SPECIES_MAX.length();
             return this;
@@ -258,7 +261,7 @@ public final class JsonDeserializerOption {
                     return JsonDeserializeResult.Continue;
                 };
             } else {
-                throw new AssertionError("unknown builtin type : " + builtinType.getName());
+                throw new JsonDeserializerException("unknown builtin type : " + builtinType.getName());
             }
         }
 
@@ -285,7 +288,7 @@ public final class JsonDeserializerOption {
                     return JsonDeserializeResult.Continue;
                 };
             } else {
-                throw new AssertionError("unknown builtin type : " + builtinType.getName());
+                throw new JsonDeserializerException("unknown builtin type : " + builtinType.getName());
             }
         }
 
@@ -295,7 +298,7 @@ public final class JsonDeserializerOption {
             for (MarshallTransformerFacade tfc : tfcs) {
                 Class<?> customType = tfc.customType();
                 customFuncMap.put(customType, customObjDeserializeFunc(tfc));
-                customArrFuncMap.put(customType, customArrDeserializeFunc(tfc));
+                customArrFuncMap.put(customType.arrayType(), customArrDeserializeFunc(tfc));
             }
             return new JsonDeserializerOption(Map.copyOf(customFuncMap), Map.copyOf(customArrFuncMap),
                     ensureAllFieldsPresent, maxEmptyBytes, maxNumberBytes, maxStringBytes,

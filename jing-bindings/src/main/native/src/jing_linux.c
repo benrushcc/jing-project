@@ -60,9 +60,9 @@ int jing_linux_epoll_ctl(int epfd, int socket, int op, uint32_t events,
 	} else {
 		struct epoll_event event;
 		memset(&event, 0, sizeof(event));
-		event.events   = events;
+		event.events  = events;
 		event.data.fd = data;
-		r              = epoll_ctl(epfd, op, socket, &event);
+		r             = epoll_ctl(epfd, op, socket, &event);
 	}
 	if (JING_UNLIKELY(r == -1)) {
 		int err = errno;

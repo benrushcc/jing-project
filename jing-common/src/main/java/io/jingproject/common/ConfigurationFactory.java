@@ -34,9 +34,9 @@ public final class ConfigurationFactory {
     }
 
     public static boolean valueAsBoolean(String value, boolean defaultValue) {
-        if ("true".equalsIgnoreCase(value)) {
+        if ("true".equalsFoldCase(value)) {
             return true;
-        } else if ("false".equalsIgnoreCase(value)) {
+        } else if ("false".equalsFoldCase(value)) {
             return false;
         } else {
             return defaultValue;
